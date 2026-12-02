@@ -87,3 +87,11 @@ For the existing deployment, publish only the runtime with `bash deploy-vortex-a
 - Wrangler listed the existing D1 database, Vortex service binding, Gemini configuration, CI polling flag, and one-minute cron.
 - Local code validation: 11 tests passed, including the handoff with SQLite and a simulated LLM response.
 - Live CI check: the GitHub Actions API returned no eligible failure within the collector's 24-hour window. The most recent failed push workflow on `main` returned by the API was run `31854494593`, updated on `2026-08-15T00:45:48Z`. The production handoff still needs a qualifying event and confirmation from the runtime's protected report.
+
+
+## Revenue draft deployment (2026-12-02)
+
+- Deployed source: `570640d30fb41e50c0f654a97b552746b1e28a91`.
+- Cloudflare runtime version: `9981a996-dfd2-43bc-a55f-96f6a84ce45e`.
+- Wrangler reported a successful deployment, one-minute cron, the existing D1 database and Vortex service binding, and the CI polling variable.
+- Local validation: 12 tests passed with a simulated provider. The production transcript confirms deployment only. A signed lead event and Gemini-generated `sales_draft` in `/v1/report` still need to be verified. Vortex Sales delivery and pipeline integration remain pending.
