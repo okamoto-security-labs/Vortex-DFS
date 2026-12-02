@@ -37,11 +37,11 @@ path.write_text(text)
 PY
 
 cleanup() {
-  unset VORTEX_KEY VORTEX_CLIENTS JSON_URL
+  unset VORTEX_KEY VORTEX_CLIENTS JSON_URL RUNTIME_URL
 }
 trap cleanup EXIT
 
-# Apply only pending additive D1 migrations. The existing runtime database and rows are retained.
+# Apply only pending additive D1 migrations. Existing database rows are retained.
 npx wrangler d1 migrations apply okamoto-runtime --remote --config wrangler.toml
 
 VORTEX_KEY="$(openssl rand -hex 32)"
@@ -55,7 +55,7 @@ DEPLOY_OUTPUT="$(npx wrangler deploy --config "$CONFIG" 2>&1)" || {
 printf '%s\n' "$DEPLOY_OUTPUT"
 JSON_URL="$(printf '%s\n' "$DEPLOY_OUTPUT" | sed -nE 's#^[[:space:]]*(https://[^[:space:]]+workers\.dev).*$#\1#p' | head -n 1)"
 if [[ -z "$JSON_URL" ]]; then
-  echo "Could not read authorizer workers.dev URL from deploy output. Configure VORTEX_BASE_URL manually from the deployment URL." >&2
+  echo "Could not read authorizer workers.dev URL from deploy output." >&2
   exit 1
 fi
 
@@ -63,8 +63,9 @@ printf '%s' "$VORTEX_KEY" | npx wrangler secret put VORTEX_API_KEY --config wran
 printf '%s' "$JSON_URL" | npx wrangler secret put VORTEX_BASE_URL --config wrangler.toml
 npx wrangler deploy --config wrangler.toml
 
+RUNTIME_URL="https://okamoto-autonomous-runtime.${JSON_URL#https://vortex-dfs-runtime-authorizer.}"
 printf '\nAuthorizer health check: '
 curl --fail --silent --show-error "$JSON_URL/health"
 printf '\nRuntime health check: '
-curl --fail --silent --show-error "https://okamoto-autonomous-runtime.$(sed -nE 's#^[[:space:]]*(https://okamoto-autonomous-runtime\.([^/[:space:]]+)).*$#\2#p' <<< "$DEPLOY_OUTPUT" | head -n 1)/healthz" || true
+curl --fail --silent --show-error "$RUNTIME_URL/healthz"
 printf '\nDeployment complete. No API key was printed or written to the repository.\n'
