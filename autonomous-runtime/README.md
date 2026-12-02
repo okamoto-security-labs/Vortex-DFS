@@ -28,22 +28,28 @@ The Cloudflare Worker variant is the intended $0 deployment path. Cloudflare's c
 
 The Cloudflare adapter code and D1 migration are in `cloudflare-worker/`. `wrangler.toml.example` is a template; replace the D1 ID after creating the database. This adapter has passed pure-logic and HMAC tests but has not been deployed against a Cloudflare account or real D1 database. The Python/Docker service is for local development or a host with durable storage; Railway is not selected for $0 operation because its current Free offer becomes paid after the trial.
 
-After Cloudflare account access is available, deployment setup is:
+### Deploy through GitHub Actions
 
-```sh
-cd autonomous-runtime/cloudflare-worker
-cp wrangler.toml.example wrangler.toml
-npx wrangler d1 create okamoto-runtime
-# Put the returned database_id in wrangler.toml, then:
-npx wrangler d1 migrations apply okamoto-runtime --remote
-npx wrangler secret put RUNTIME_WEBHOOK_SECRET
-npx wrangler secret put RUNTIME_ADMIN_TOKEN
-npx wrangler secret put LLM_API_KEY
-npx wrangler secret put VORTEX_API_KEY
-npx wrangler deploy
-```
+The repository has a manual workflow at `.github/workflows/okamoto-runtime-deploy.yml`. It runs both test suites before applying the D1 migration and deploying. It does not run on every push.
 
-`VORTEX_BASE_URL` can be configured as a non-secret Worker variable. Do not run deploy until the account is confirmed on the Free plan and the D1 binding and secrets are configured.
+To keep the deployment token least-privileged, first create an empty Worker named `okamoto-autonomous-runtime` and a D1 database named `okamoto-runtime` in the Cloudflare dashboard while confirming the account is on the Free plan. Creating a new Worker with an API token requires broad Workers Admin access; pre-creating it lets the pipeline use Worker-scoped Editor access instead. The workflow needs no R2 access.
+
+Add these GitHub Actions repository variables:
+
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_D1_DATABASE_ID`
+
+Add these repository secrets:
+
+- `CLOUDFLARE_API_TOKEN` — scoped to Editor for this Worker and D1 Edit for this database.
+- `RUNTIME_WEBHOOK_SECRET` — a newly generated random secret.
+- `RUNTIME_ADMIN_TOKEN` — a separate newly generated random secret.
+- `GEMINI_API_KEY` — from Google AI Studio.
+- `VORTEX_API_KEY` — optional until a scoped Vortex credential is available; protected execution stays denied without it.
+
+Then run **Actions → deploy-okamoto-runtime → Run workflow**. The workflow applies the checked-in D1 migration, deploys the Worker, and uploads configured secrets. Keep all secret values in GitHub's secret manager; do not place them in issues, commits, logs, or chat.
+
+`VORTEX_BASE_URL` is a non-secret Worker variable and must point to the Vortex DFS API before authorization can be validated live. No live Vortex `ALLOW` decision has been tested yet.
 
 ## Run locally
 
