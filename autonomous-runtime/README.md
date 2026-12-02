@@ -14,12 +14,36 @@ Persistent, event-driven planning service for Okamoto Security Labs. This servic
 - A Vortex DFS adapter for `POST /v1/evaluate`. Protected tool execution rejects by default; it requires an HTTPS endpoint, a scoped bearer credential, complete independently verified evidence, and an explicit Vortex `ALLOW` response. Network errors, redirects, and non-ALLOW results fail closed.
 - A separately admin-authenticated `POST /v1/tools/execute` endpoint for one read-only evidence summarizer. It requires explicit `approval_context_complete: true`, an event accepted with a valid recent webhook signature, schema-valid evidence, and Vortex `ALLOW`.
 - A Docker image running as a non-root user, health check, and Railway service configuration. Persistent SQLite storage requires an attached persistent volume at `/data`.
+- A Cloudflare Workers + D1 variant with a once-per-minute queue worker, signed ingress, the same six agent roles, Gemini-compatible planning, durable D1 audit/job tables, inter-agent handoffs, and the fail-closed Vortex authorization path.
 
 ## Explicit limits
 
 The LLM produces plans; it cannot issue tool calls. The included engineering agent does not make a branch, run candidate code, commit, merge, or roll back. Vortex authorization is implemented as a client adapter, but no Vortex API credential or live endpoint was available during development, so no live authorization decision was observed. The adapter has not been connected to any mutating tool. No email is sent and no prospect is contacted.
 
 The event “tools” summarize fields supplied by a signed integration. They do not independently fetch GitHub, Cloudflare, Railway, Zoho, or CRM data. The system must not describe a plan as completed work.
+
+## Zero-cost deployment target
+
+The Cloudflare Worker variant is the intended $0 deployment path. Cloudflare's current Workers Free allowance includes 100,000 requests/day and up to five Cron Triggers per account. D1 Free includes 5 million rows read/day, 100,000 rows written/day, 5 GB total storage, and 10 databases. On the free plan, exceeding the daily D1 quota blocks further queries rather than silently switching to paid usage; monitor storage and account plan before deployment. See the official [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/).
+
+The Cloudflare adapter code and D1 migration are in `cloudflare-worker/`. `wrangler.toml.example` is a template; replace the D1 ID after creating the database. This adapter has passed pure-logic and HMAC tests but has not been deployed against a Cloudflare account or real D1 database. The Python/Docker service is for local development or a host with durable storage; Railway is not selected for $0 operation because its current Free offer becomes paid after the trial.
+
+After Cloudflare account access is available, deployment setup is:
+
+```sh
+cd autonomous-runtime/cloudflare-worker
+cp wrangler.toml.example wrangler.toml
+npx wrangler d1 create okamoto-runtime
+# Put the returned database_id in wrangler.toml, then:
+npx wrangler d1 migrations apply okamoto-runtime --remote
+npx wrangler secret put RUNTIME_WEBHOOK_SECRET
+npx wrangler secret put RUNTIME_ADMIN_TOKEN
+npx wrangler secret put LLM_API_KEY
+npx wrangler secret put VORTEX_API_KEY
+npx wrangler deploy
+```
+
+`VORTEX_BASE_URL` can be configured as a non-secret Worker variable. Do not run deploy until the account is confirmed on the Free plan and the D1 binding and secrets are configured.
 
 ## Run locally
 
@@ -75,4 +99,4 @@ Mount a durable volume at `/data` and set `DATABASE_PATH=/data/runtime.db`. SQLi
 
 ## Verification status
 
-The automated suite uses a stub LLM and local HTTP server for deterministic testing. These tests verify runtime behavior and HMAC ingress; they are not evidence of successful calls to Google, Vortex, Railway, or a live production endpoint. Live external integration must be verified after credentials and a deployment are configured.
+The automated suites use a stub LLM, local HTTP server, and Node's built-in test runner. They verify Python runtime behavior, Cloudflare-independent event logic, and HMAC ingress; they are not evidence of successful calls to Google, Vortex, Cloudflare, or a live production endpoint. Live external integration must be verified after credentials and deployment are configured.
