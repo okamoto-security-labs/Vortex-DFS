@@ -69,3 +69,12 @@ The authenticated deployment transcript and smoke test confirmed the following:
 The deployed runtime processed a real signed event and executed the bounded evidence summarizer after explicit admin approval and a decision from the separate Vortex policy adapter. Its cron processes incoming jobs without an open terminal. This run did not exercise engineering changes, rollback, live commercial integrations, or the native Vortex DFS backend. Billing was not measured by the smoke test.
 
 For the existing deployment, publish only the runtime with `bash deploy-vortex-authorizer.sh --runtime-only`, then run `bash smoke-vortex-e2e.sh`. The runtime-only path adds the service binding to the local configuration and uses the authorizer and credentials already deployed.
+
+
+## Engineering CI intake deployment (2026-12-02)
+
+- Deployed source: `4aa20d610eb895f0821d75084bd49bb929090538`.
+- Cloudflare runtime version: `d9264efc-6ac3-40d0-8926-8e8b1a8cb4dc`.
+- Wrangler deployed with `--var GITHUB_CI_POLL:true` and listed the D1 database, Vortex service binding, and one-minute cron.
+- The collector checks at minute 00 and 30 UTC for recent failures in the `main` push workflow. A real GitHub failure reaching the Engineering queue is still unverified in production. The earlier authorization smoke test was run on the previous runtime version.
+- Preserve `GITHUB_CI_POLL = "true"` in the runtime's ignored local `wrangler.toml` under `[vars]`, or pass `--var GITHUB_CI_POLL:true` when deploying.
