@@ -30,7 +30,7 @@ const FIELDS = {
 };
 
 const SECRET_KEY = /password|passwd|secret|token|api[_-]?key|authorization|private[_-]?key|credential/i;
-const SECRET_VALUE = /(?:bearer\s+\S+|api[_-]?key\s*[:=]\s*\S+|password\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
+const SECRET_VALUE = /(?:bearer\\s+\\S+|api[_-]?key\\s*[:=]\\s*\\S+|password\\s*[:=]\\s*\\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
 export function containsSecret(value, depth = 0) {
   if (depth > 8) return true;
   if (typeof value === "string") return SECRET_VALUE.test(value);
@@ -50,7 +50,7 @@ export function validateEvent(kind, payload) {
   if (!Object.hasOwn(FIELDS, kind) || !payload || typeof payload !== "object" || Array.isArray(payload) || containsSecret(payload)) return false;
   const spec = FIELDS[kind], allowed = { ...spec.required, ...(spec.optional || {}) };
   if (Object.keys(payload).some(key => !Object.hasOwn(allowed, key))) return false;
-  for (const [key, type] of Object.entries(spec.required)) if (!Object.hasOwn(payload, key)) return false;
+  for (const key of Object.keys(spec.required)) if (!Object.hasOwn(payload, key)) return false;
   for (const [key, value] of Object.entries(payload)) if (!typeMatches(value, allowed[key])) return false;
   if (kind === "security.alert" && !["low", "medium", "high", "critical"].includes(payload.severity.toLowerCase())) return false;
   if (kind === "service.failed" && payload.http_status > 599) return false;
@@ -88,4 +88,11 @@ export function planValidationError(plan, action) {
 
 export function validatePlan(plan, action) {
   return planValidationError(plan, action) === null;
+}
+
+export function vortexPermitsDecision(decision) {
+  if (!decision || typeof decision !== "object" || Array.isArray(decision)) return false;
+  if (decision.policy_id !== "runtime.agent_tool_execution" || decision.policy_version !== "0.1.0") return false;
+  return decision.outcome === "ALLOW" ||
+    (decision.outcome === "AUDIT" && decision.reason_code === "AUDIT_REQUIRED");
 }
