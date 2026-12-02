@@ -77,9 +77,15 @@ export function makeEvidence(kind, payload) {
   return { tool: ROUTES[kind][2], fields, source: "signed event payload; not independently verified" };
 }
 
+export function planValidationError(plan, action) {
+  if (!plan || typeof plan !== "object" || Array.isArray(plan) || Object.keys(plan).sort().join(",") !== "action,steps,summary") return "plan_shape_invalid";
+  if (plan.action !== action) return "plan_action_mismatch";
+  if (typeof plan.summary !== "string" || !plan.summary.length || plan.summary.length > 2000) return "plan_summary_invalid";
+  if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 8 || plan.steps.some(x => typeof x !== "string" || !x.length || x.length > 1000)) return "plan_steps_invalid";
+  if (containsSecret(plan)) return "plan_contains_secret";
+  return null;
+}
+
 export function validatePlan(plan, action) {
-  if (!plan || typeof plan !== "object" || Array.isArray(plan) || Object.keys(plan).sort().join(",") !== "action,steps,summary" || plan.action !== action) return false;
-  if (typeof plan.summary !== "string" || !plan.summary.length || plan.summary.length > 2000) return false;
-  if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 8 || plan.steps.some(x => typeof x !== "string" || !x.length || x.length > 1000)) return false;
-  return !containsSecret(plan);
+  return planValidationError(plan, action) === null;
 }
