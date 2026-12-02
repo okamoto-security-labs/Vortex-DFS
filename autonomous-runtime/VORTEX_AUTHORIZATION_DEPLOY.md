@@ -95,3 +95,8 @@ For the existing deployment, publish only the runtime with `bash deploy-vortex-a
 - Cloudflare runtime version: `9981a996-dfd2-43bc-a55f-96f6a84ce45e`.
 - Wrangler reported a successful deployment, one-minute cron, the existing D1 database and Vortex service binding, and the CI polling variable.
 - Local validation: 12 tests passed with a simulated provider. The production transcript confirms deployment only. A signed lead event and Gemini-generated `sales_draft` in `/v1/report` still need to be verified. Vortex Sales delivery and pipeline integration remain pending.
+
+
+### Revenue production smoke test
+
+Event `revenue-smoke-1796247576` was submitted with a test company and returned HTTP 202. The authenticated production report subsequently showed `planned` with a populated subject and body and `sales_draft.status = ready_for_review`. This confirms signed intake, cron processing, live provider draft generation, and readback through the admin report. The test did not send a message, ingest a live lead from Vortex Sales, or record a sale.
