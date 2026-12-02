@@ -1,0 +1,68 @@
+name: deploy-okamoto-runtime
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: autonomous-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm test
+        working-directory: autonomous-runtime/cloudflare-worker
+
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: autonomous-runtime/cloudflare-worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate deployment configuration
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing Actions secret: CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing Actions variable: CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          test -n "$CLOUDFLARE_D1_DATABASE_ID" || { echo "Missing Actions variable: CLOUDFLARE_D1_DATABASE_ID"; exit 1; }
+          sed "s/REPLACE_WITH_ID_FROM_WRANGLER_D1_CREATE/$CLOUDFLARE_D1_DATABASE_ID/" wrangler.toml.example > wrangler.toml
+      - name: Apply D1 migration and deploy
+        run: |
+          npx --yes wrangler@4 d1 migrations apply okamoto-runtime --remote --config wrangler.toml
+          npx --yes wrangler@4 deploy --config wrangler.toml
+      - name: Configure Worker secrets
+        env:
+          RUNTIME_WEBHOOK_SECRET: ${{ secrets.RUNTIME_WEBHOOK_SECRET }}
+          RUNTIME_ADMIN_TOKEN: ${{ secrets.RUNTIME_ADMIN_TOKEN }}
+          LLM_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          VORTEX_API_KEY: ${{ secrets.VORTEX_API_KEY }}
+        run: |
+          set -euo pipefail
+          put_secret() {
+            local name="$1"
+            local value="$2"
+            if [[ -n "$value" ]]; then
+              printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" --config wrangler.toml
+            fi
+          }
+          put_secret RUNTIME_WEBHOOK_SECRET "$RUNTIME_WEBHOOK_SECRET"
+          put_secret RUNTIME_ADMIN_TOKEN "$RUNTIME_ADMIN_TOKEN"
+          put_secret LLM_API_KEY "$LLM_API_KEY"
+          put_secret VORTEX_API_KEY "$VORTEX_API_KEY"
