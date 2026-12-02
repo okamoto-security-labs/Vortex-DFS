@@ -2,7 +2,6 @@ name = "okamoto-autonomous-runtime"
 main = "src/index.js"
 compatibility_date = "2026-12-02"
 workers_dev = true
-migrations_dir = "migrations"
 
 [triggers]
 crons = ["*/1 * * * *"]
@@ -11,6 +10,7 @@ crons = ["*/1 * * * *"]
 binding = "DB"
 database_name = "okamoto-runtime"
 database_id = "REPLACE_WITH_ID_FROM_WRANGLER_D1_CREATE"
+migrations_dir = "migrations"
 
 [vars]
 LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
