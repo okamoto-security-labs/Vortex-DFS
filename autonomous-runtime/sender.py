@@ -22,7 +22,9 @@ def main():
     import time
     timestamp = str(int(time.time()))
     request = urllib.request.Request(base + "/v1/events", data=raw, method="POST", headers={
-        "Content-Type": "application/json", "X-Event-ID": args.event_id,
+        "Content-Type": "application/json",
+        "User-Agent": "OkamotoRuntime-EventSender/0.1",
+        "X-Event-ID": args.event_id,
         "X-Event-Timestamp": timestamp,
         "X-Event-Signature": sign_event(secret, timestamp, args.event_id, raw),
     })
