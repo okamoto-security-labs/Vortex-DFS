@@ -16,6 +16,24 @@ if [[ ! -f wrangler.vortex.toml.example ]]; then
   exit 1
 fi
 
+configure_service_binding() {
+  if ! grep -Eq '^[[:space:]]*binding[[:space:]]*=[[:space:]]*"VORTEX_AUTHORIZER"' wrangler.toml; then
+    cat >> wrangler.toml <<'TOML'
+
+[[services]]
+binding = "VORTEX_AUTHORIZER"
+service = "vortex-dfs-runtime-authorizer"
+TOML
+  fi
+}
+
+if [[ "${1:-}" == "--runtime-only" ]]; then
+  npm test
+  configure_service_binding
+  npx wrangler deploy --config wrangler.toml
+  exit
+fi
+
 DB_ID="$(python3 - <<'PY'
 import pathlib, re
 text = pathlib.Path("wrangler.toml").read_text()
@@ -61,7 +79,7 @@ printf '%s' "$VORTEX_CLIENTS" | npx wrangler secret put VORTEX_API_CLIENTS_JSON 
 npx wrangler deploy --config "$CONFIG"
 
 printf '%s' "$VORTEX_KEY" | npx wrangler secret put VORTEX_API_KEY --config wrangler.toml
-printf '%s' "$JSON_URL" | npx wrangler secret put VORTEX_BASE_URL --config wrangler.toml
+configure_service_binding
 npx wrangler deploy --config wrangler.toml
 
 RUNTIME_URL="https://okamoto-autonomous-runtime.${JSON_URL#https://vortex-dfs-runtime-authorizer.}"

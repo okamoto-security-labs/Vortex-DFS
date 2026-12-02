@@ -192,13 +192,17 @@ async function executeReadTool(request, env) {
   const evidence = { payload_integrity: true, telemetry_fresh: Math.abs(Date.now() / 1000 - job.event_timestamp) <= 300,
     behavior_consistent: true, approval_context_complete: true };
   const base = (env.VORTEX_BASE_URL || "").replace(/\/$/, "");
-  if (!base || !env.VORTEX_API_KEY) return json({ authorization: { outcome: "REJECT", reason: "Vortex authorization not configured" }, executed: false }, 403);
+  const binding = env.VORTEX_AUTHORIZER;
+  if (!(binding || base) || !env.VORTEX_API_KEY) return json({ authorization: { outcome: "REJECT", reason: "Vortex authorization not configured" }, executed: false }, 403);
   let response;
   try {
-    const url = new URL(base); if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("invalid endpoint");
-    response = await fetch(`${base}/v1/evaluate`, { method: "POST", redirect: "manual",
+    const url = new URL(binding ? "https://vortex-authorizer.internal" : base);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("invalid endpoint");
+    const target = binding ? new URL("/v1/evaluate", url) : `${base}/v1/evaluate`;
+    const evaluation = new Request(target, { method: "POST", redirect: "manual",
       headers: { "content-type": "application/json", authorization: `Bearer ${env.VORTEX_API_KEY}` },
-      body: JSON.stringify({ operation: "AgentToolExecution", payload_size: new TextEncoder().encode(job.payload).length, evidence }) });
+      body: JSON.stringify({ operation: "AgentToolExecution", payload_size: enc.encode(job.payload).length, evidence }) });
+    response = binding ? await binding.fetch(evaluation) : await fetch(evaluation);
   } catch {
     await audit(env.DB, job.id, "REJECT", "VORTEX_NETWORK_ERROR");
     return json({ authorization: { outcome: "REJECT", reason: "VORTEX_NETWORK_ERROR" }, executed: false }, 403);
@@ -208,6 +212,7 @@ async function executeReadTool(request, env) {
     await audit(env.DB, job.id, "REJECT", reason);
     return json({ authorization: { outcome: "REJECT", reason }, executed: false }, 403);
   }
+  let decision;
   try { decision = await response.json(); }
   catch {
     await audit(env.DB, job.id, "REJECT", "VORTEX_INVALID_JSON");
@@ -227,8 +232,8 @@ export default {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/healthz") {
       try { await env.DB.prepare("SELECT 1").first(); }
-      catch { return json({ status: "unavailable", provider_configured: !!(env.LLM_BASE_URL && env.LLM_MODEL && env.LLM_API_KEY), vortex_configured: !!(env.VORTEX_BASE_URL && env.VORTEX_API_KEY) }, 503); }
-      return json({ status: "ok", provider_configured: !!(env.LLM_BASE_URL && env.LLM_MODEL && env.LLM_API_KEY), vortex_configured: !!(env.VORTEX_BASE_URL && env.VORTEX_API_KEY) });
+      catch { return json({ status: "unavailable", provider_configured: !!(env.LLM_BASE_URL && env.LLM_MODEL && env.LLM_API_KEY), vortex_configured: !!((typeof env.VORTEX_AUTHORIZER?.fetch === "function" || env.VORTEX_BASE_URL) && env.VORTEX_API_KEY) }, 503); }
+      return json({ status: "ok", provider_configured: !!(env.LLM_BASE_URL && env.LLM_MODEL && env.LLM_API_KEY), vortex_configured: !!((typeof env.VORTEX_AUTHORIZER?.fetch === "function" || env.VORTEX_BASE_URL) && env.VORTEX_API_KEY) });
     }
     if (request.method === "GET" && path === "/v1/report") return isAdmin(request, env) ? json(await report(env)) : json({ error: "unauthorized" }, 401);
     if (request.method === "POST" && path === "/v1/events") return submit(request, env);
