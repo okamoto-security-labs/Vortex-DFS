@@ -11,14 +11,14 @@ Persistent, event-driven planning service for Okamoto Security Labs. This servic
 - Authenticated inter-agent handoffs. A message is stored durably and shown to the receiving agent as untrusted context.
 - Signed webhook ingress with a five-minute timestamp window, constant-time HMAC comparison, duplicate detection, request limits, queue limits, and sensitive-field rejection.
 - Admin-protected report endpoint. Health checks expose configuration booleans only.
-- A Vortex DFS adapter for `POST /v1/evaluate`. Protected tool execution rejects by default; it requires an HTTPS endpoint, a scoped bearer credential, complete independently verified evidence, and an explicit Vortex `ALLOW` response. Network errors, redirects, and non-ALLOW results fail closed.
-- A separately admin-authenticated `POST /v1/tools/execute` endpoint for one read-only evidence summarizer. It requires explicit `approval_context_complete: true`, an event accepted with a valid recent webhook signature, schema-valid evidence, and Vortex `ALLOW`.
+- A separate Cloudflare Vortex policy adapter for `POST /v1/evaluate`. The adapter writes a D1 decision audit before permitting the bounded read-only tool, and the caller accepts only policy-matched `AUDIT / AUDIT_REQUIRED` or explicit `ALLOW`. Network errors, redirects, audit failures, mismatched policy, and rejections fail closed.
+- A separately admin-authenticated `POST /v1/tools/execute` endpoint for one bounded read-only evidence summarizer. It requires explicit `approval_context_complete: true`, an event accepted with a valid recent webhook signature, schema-valid evidence, and a policy-matched Vortex permit.
 - A Docker image running as a non-root user, health check, and Railway service configuration. Persistent SQLite storage requires an attached persistent volume at `/data`.
 - A Cloudflare Workers + D1 variant with a once-per-minute queue worker, signed ingress, the same six agent roles, Gemini-compatible planning, durable D1 audit/job tables, inter-agent handoffs, and the fail-closed Vortex authorization path.
 
 ## Explicit limits
 
-The LLM produces plans; it cannot issue tool calls. The included engineering agent does not make a branch, run candidate code, commit, merge, or roll back. Vortex authorization is implemented as a client adapter, but no Vortex API credential or live endpoint was available during development, so no live authorization decision was observed. The adapter has not been connected to any mutating tool. No email is sent and no prospect is contacted.
+The LLM produces plans; it cannot issue tool calls. The included engineering agent does not make a branch, run candidate code, commit, merge, or roll back. The Vortex edge policy adapter and its D1 audit migration are implemented and unit-tested, but they are not yet deployed, so no live authorization decision has been observed. The adapter is connected only to one read-only evidence tool. No email is sent and no prospect is contacted.
 
 The event “tools” summarize fields supplied by a signed integration. They do not independently fetch GitHub, Cloudflare, Railway, Zoho, or CRM data. The system must not describe a plan as completed work.
 
@@ -26,7 +26,7 @@ The event “tools” summarize fields supplied by a signed integration. They do
 
 The Cloudflare Worker variant is the intended $0 deployment path. Cloudflare's current Workers Free allowance includes 100,000 requests/day and up to five Cron Triggers per account. D1 Free includes 5 million rows read/day, 100,000 rows written/day, 5 GB total storage, and 10 databases. On the free plan, exceeding the daily D1 quota blocks further queries rather than silently switching to paid usage; monitor storage and account plan before deployment. See the official [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/).
 
-The Cloudflare adapter code and D1 migration are in `cloudflare-worker/`. `wrangler.toml.example` is a template; replace the D1 ID after creating the database. This adapter has passed pure-logic and HMAC tests but has not been deployed against a Cloudflare account or real D1 database. The Python/Docker service is for local development or a host with durable storage; Railway is not selected for $0 operation because its current Free offer becomes paid after the trial.
+The Cloudflare runtime and separate Vortex policy adapter code and D1 migration are in `cloudflare-worker/` and `vortex-authorizer/`. `wrangler.toml.example` is a template; the existing Worker and D1 IDs are kept in local ignored config. The runtime and LLM have been deployed and exercised with a real event; the Vortex adapter is not yet deployed against the Cloudflare account. Use [the deployment guide](VORTEX_AUTHORIZATION_DEPLOY.md) and its one-command script to finish that link. The Python/Docker service is for local development or a host with durable storage; Railway is not selected for $0 operation because its current Free offer becomes paid after the trial.
 
 ### Deploy through GitHub Actions
 
@@ -38,7 +38,7 @@ Add these GitHub Actions repository variables:
 
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_D1_DATABASE_ID`
-- `VORTEX_BASE_URL` — HTTPS base URL for the live Vortex API (no `/v1/evaluate` suffix; the runtime adds that route).
+- `VORTEX_BASE_URL` — used by the runtime Worker for the separate authorizer URL; the deployment script configures it automatically.
 
 Add these repository secrets:
 
@@ -46,11 +46,11 @@ Add these repository secrets:
 - `RUNTIME_WEBHOOK_SECRET` — a newly generated random secret.
 - `RUNTIME_ADMIN_TOKEN` — a separate newly generated random secret.
 - `GEMINI_API_KEY` — from Google AI Studio.
-- `VORTEX_API_KEY` — optional until a scoped Vortex credential is available; protected execution stays denied without it.
+- `VORTEX_API_KEY` — the deployment script generates a fresh scoped client credential and stores it directly as a Worker secret; do not add it to the repository.
 
 Then run **Actions → deploy-okamoto-runtime → Run workflow**. The workflow applies the checked-in D1 migration, deploys the Worker, and uploads configured secrets. Keep all secret values in GitHub's secret manager; do not place them in issues, commits, logs, or chat.
 
-The account ID is shown in Cloudflare's account overview. The D1 database ID is shown in that database's details. The Vortex base URL is the HTTPS origin of the API deployment; it is not necessarily the marketing website domain. No live Vortex `ALLOW` decision has been tested yet.
+The account ID is shown in Cloudflare's account overview. The existing D1 ID is in the local `wrangler.toml`. The deployed marketing site `vortexdfs.com` is not the authorization API. No live Vortex authorization decision has been tested yet.
 
 ## Run locally
 
@@ -85,11 +85,11 @@ The Docker container expects a mounted persistent volume at `/data`. For Railway
 
 ## Vortex DFS authorization
 
-Configure `VORTEX_BASE_URL` and `VORTEX_API_KEY` through the deployment's secret manager. The key must be scoped for `agent:tool:execute`. Calls go to `/v1/evaluate` using the `AgentToolExecution` operation. The adapter only treats an HTTP 200 with an explicit `outcome: ALLOW` as permission. It does not manufacture approval context or trust fields from an LLM. Incomplete evidence, missing credentials, policy rejection, timeout, malformed response, and redirect all deny execution.
+For the Cloudflare path, run `bash deploy-vortex-authorizer.sh` from `autonomous-runtime/cloudflare-worker`. It creates a fresh key with only `agent:tool:execute`, sets the HTTPS authorizer URL and credentials directly as Worker secrets, and deploys the adapter. The adapter records its decision before permitting execution and returns `AUDIT / AUDIT_REQUIRED` for a permitted request. The caller checks policy ID and version and still rejects incomplete evidence, policy rejection, outages, malformed responses, and redirects.
 
 The runtime does not put the Vortex key into the LLM prompt, event store, report, or application logs.
 
-To request one read-only summarizer, an authenticated operator must explicitly approve the event. The request is denied unless the signed event is still within the five-minute freshness window and Vortex returns `ALLOW`:
+To request one read-only summarizer, an authenticated operator must explicitly approve the event. The request is denied unless the signed event is still within the five-minute freshness window and Vortex returns a policy-matched audited permit:
 
 ```sh
 curl -X POST http://127.0.0.1:8080/v1/tools/execute \
