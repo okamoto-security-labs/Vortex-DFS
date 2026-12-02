@@ -37,7 +37,7 @@ fi
 echo "LLM planning: planned"
 
 TOOL_BODY="$(printf '{"event_id":"%s","approval_context_complete":true}' "$EVENT_ID")"
-TOOL_HTTP_RESPONSE="$(curl --silent --show-error -w '\\n%{http_code}' \
+TOOL_HTTP_RESPONSE="$(curl --silent --show-error -w '\n%{http_code}' \
   -X POST "$RUNTIME_URL/v1/tools/execute" \
   -H "Authorization: Bearer $RUNTIME_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
