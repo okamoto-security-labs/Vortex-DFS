@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ROUTES, containsSecret, makeEvidence, validateEvent, validatePlan } from "../src/logic.js";
+import { ROUTES, containsSecret, makeEvidence, planValidationError, validateEvent, validatePlan } from "../src/logic.js";
 import { verifySignature } from "../src/index.js";
 
 test("routes each supported event to one fixed specialist action", () => {
@@ -27,6 +27,9 @@ test("model output cannot request a different action or add executable fields", 
   assert.equal(validatePlan({ action: "draft_reply", summary: "Review", steps: ["Check context"] }, "draft_reply"), true);
   assert.equal(validatePlan({ action: "send_email", summary: "Send", steps: ["send"] }, "draft_reply"), false);
   assert.equal(validatePlan({ action: "draft_reply", summary: "ok", steps: ["x"], command: "shell" }, "draft_reply"), false);
+  assert.equal(planValidationError({ action: "other", summary: "x", steps: ["y"] }, "draft_reply"), "plan_action_mismatch");
+  assert.equal(planValidationError({ action: "draft_reply", summary: "x", steps: [] }, "draft_reply"), "plan_steps_invalid");
+  assert.equal(planValidationError({ action: "draft_reply", summary: "x", steps: ["safe"] }, "draft_reply"), null);
 });
 
 test("HMAC webhook authentication binds the timestamp, event ID, and raw body", async () => {
