@@ -30,7 +30,7 @@ const FIELDS = {
 };
 
 const SECRET_KEY = /password|passwd|secret|token|api[_-]?key|authorization|private[_-]?key|credential/i;
-const SECRET_VALUE = /(?:bearer\\s+\\S+|api[_-]?key\\s*[:=]\\s*\\S+|password\\s*[:=]\\s*\\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
+const SECRET_VALUE = /(?:bearer\s+\S+|api[_-]?key\s*[:=]\s*\S+|password\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
 export function containsSecret(value, depth = 0) {
   if (depth > 8) return true;
   if (typeof value === "string") return SECRET_VALUE.test(value);
