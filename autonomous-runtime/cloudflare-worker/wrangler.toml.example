@@ -13,6 +13,7 @@ database_id = "REPLACE_WITH_ID_FROM_WRANGLER_D1_CREATE"
 migrations_dir = "migrations"
 
 [vars]
+GITHUB_CI_POLL = "true"
 LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 LLM_MODEL = "gemini-3.5-flash-lite"
 

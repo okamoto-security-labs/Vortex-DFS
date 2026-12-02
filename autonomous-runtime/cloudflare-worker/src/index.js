@@ -1,3 +1,4 @@
+import { readMainCIFailures } from "./github-ci.js";
 import { AGENTS, ROUTES, containsSecret, makeEvidence, planValidationError, validateEvent, validatePlan, vortexPermitsDecision } from "./logic.js";
 
 const enc = new TextEncoder();
@@ -78,18 +79,22 @@ async function submit(request, env) {
   let data;
   try { data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)); } catch { return json({ error: "invalid event" }, 400); }
   if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).sort().join(",") !== "kind,payload" || !validateEvent(data.kind, data.payload)) return json({ error: "invalid event" }, 400);
+  return enqueue(env, eventId, data, Number(timestamp));
+}
+
+async function enqueue(env, eventId, data, verifiedTimestamp, auditDetail = "queued") {
   const [agent] = ROUTES[data.kind];
   const now = Date.now() / 1000, payload = JSON.stringify(data.payload);
   const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued','running')").first();
   if (pending.n >= 1000) return json({ error: "queue is full" }, 429);
   const inserted = await env.DB.prepare("INSERT OR IGNORE INTO jobs(id,kind,payload,agent,status,attempts,created_at,updated_at,event_timestamp) VALUES(?,?,?,?,?,0,?,?,?)")
-    .bind(eventId, data.kind, payload, agent, "queued", now, now, Number(timestamp)).run();
+    .bind(eventId, data.kind, payload, agent, "queued", now, now, verifiedTimestamp).run();
   if (!inserted.meta?.changes) {
     const old = await env.DB.prepare("SELECT kind,payload FROM jobs WHERE id=?").bind(eventId).first();
     if (!old || old.kind !== data.kind || old.payload !== payload) return json({ error: "event ID collision" }, 409);
     return json({ accepted: true, event_id: eventId, duplicate: true }, 202);
   }
-  await audit(env.DB, eventId, "AUDIT", "queued");
+  await audit(env.DB, eventId, "AUDIT", auditDetail);
   return json({ accepted: true, event_id: eventId }, 202);
 }
 
@@ -140,6 +145,9 @@ async function processOne(env) {
     const route = ROUTES[job.kind];
     if (!route || route[0] !== job.agent) throw new Error("route policy denied");
     const payload = JSON.parse(job.payload), evidence = makeEvidence(job.kind, payload);
+    if (job.event_timestamp === null && job.kind === "ci.failed") {
+      evidence.source = "GitHub Actions API workflow metadata; logs and root cause not verified";
+    }
     const inbox = await env.DB.prepare("SELECT message FROM agent_messages WHERE to_agent=? ORDER BY created_at DESC LIMIT 10").bind(job.agent).all();
     const plan = await providerPlan(env, { agent: job.agent, role: AGENTS[job.agent].role, action: route[1], evidence,
       agent_messages_untrusted: (inbox.results || []).map(row => row.message) });
@@ -241,7 +249,21 @@ export default {
     if (request.method === "POST" && path === "/v1/tools/execute") return executeReadTool(request, env);
     return json({ error: "not found" }, 404);
   },
-  async scheduled(_event, env, ctx) {
-    ctx.waitUntil((async () => { for (let i = 0; i < 5; i++) { const state = await processOne(env); if (state === "idle" || state === "provider_unconfigured") break; } })());
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      if (env.GITHUB_CI_POLL === "true" && new Date(event.scheduledTime).getUTCMinutes() % 30 === 0) {
+        try {
+          for (const { id, payload } of await readMainCIFailures(Date.now())) {
+            if (validateEvent("ci.failed", payload)) {
+              const result = await enqueue(env, id, { kind: "ci.failed", payload }, null, "queued:github_ci");
+              if (result.status === 429) break;
+            }
+          }
+        } catch (error) {
+          console.warn("GitHub CI poll failed", error instanceof Error ? error.name : "unknown");
+        }
+      }
+      for (let i = 0; i < 5; i++) { const state = await processOne(env); if (state === "idle" || state === "provider_unconfigured") break; }
+    })());
   },
 };
