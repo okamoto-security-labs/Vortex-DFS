@@ -40,7 +40,7 @@ TOOL_HTTP_RESPONSE="$(curl --silent --show-error -w '\n%{http_code}' \
   -X POST "$RUNTIME_URL/v1/tools/execute" \
   -H "Authorization: Bearer $RUNTIME_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
-  --data-binary "$(printf '{"event_id":"%s","approval_context_complete":true}' "$EVENT_ID")")"
+  --data-binary "$(printf '{"event_id":"%s","approval_context_complete":true}' "$EVENT_ID")"
 
 TOOL_HTTP_STATUS="${TOOL_HTTP_RESPONSE##*$'\n'}"
 TOOL_RESULT="${TOOL_HTTP_RESPONSE%$'\n'*}"
