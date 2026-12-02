@@ -32,3 +32,17 @@ The currently exposed tool returns a bounded evidence summary derived from the a
 ## Validation
 
 The repository's Cloudflare Worker suite includes the existing ingress, schema, and HMAC tests plus policy and caller decision tests for authorization, missing scope, failed evidence, unsupported operations, and fail-closed decisions. It was run from the branch with Node's test runner: 10 tests passed, 0 failed. The deployment script also passes `bash -n`. This checks code and script syntax; live authorization health is validated by the script only after Wrangler deploys from the authenticated account.
+
+
+## Run a real authorization smoke test
+
+With the same local shell variables already used by the sender and report commands (`RUNTIME_WEBHOOK_SECRET` and `RUNTIME_ADMIN_TOKEN`), run this after deployment:
+
+```sh
+cd ~/Vortex-DFS
+git pull --ff-only origin codex/okamoto-autonomous-runtime-v1
+cd autonomous-runtime/cloudflare-worker
+bash smoke-vortex-e2e.sh
+```
+
+The script submits a new signed research event, waits for the scheduled Gemini plan, explicitly approves only the bounded read-only evidence summarizer, checks that the decision matches the Vortex policy ID and version, and confirms the runtime audit row. It prints no credential. It exits nonzero if planning, authorization, or audit verification fails. Do not paste secret values into chat; the JSON result and event ID are enough to share for diagnosis.
