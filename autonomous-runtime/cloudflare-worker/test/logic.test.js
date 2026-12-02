@@ -6,7 +6,7 @@ import { verifySignature } from "../src/index.js";
 test("routes each supported event to one fixed specialist action", () => {
   assert.equal(ROUTES["security.alert"][0], "security");
   assert.equal(ROUTES["revenue.prospect"][1], "draft_outreach");
-  assert.equal(Object.keys(ROUTES).length, 8);
+  assert.deepEqual(ROUTES["engineering.review"], ["devops", "review_change_risk", "engineering_plan_context"]);
 });
 
 test("event schema rejects unknowns, malformed counts and credentials", () => {

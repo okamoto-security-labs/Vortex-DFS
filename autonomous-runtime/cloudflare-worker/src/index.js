@@ -79,6 +79,9 @@ async function submit(request, env) {
   let data;
   try { data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)); } catch { return json({ error: "invalid event" }, 400); }
   if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).sort().join(",") !== "kind,payload" || !validateEvent(data.kind, data.payload)) return json({ error: "invalid event" }, 400);
+  if (data.kind === "engineering.review" || /^(github-ci-|internal-review:)/.test(eventId)) {
+    return json({ error: "reserved internal event" }, 400);
+  }
   return enqueue(env, eventId, data, Number(timestamp));
 }
 
@@ -158,6 +161,26 @@ async function processOne(env) {
     status = retryable && job.attempts < MAX_ATTEMPTS ? "queued" : "failed";
     const reason = error instanceof ProviderFailure ? error.code : "processing_failure";
     result = { reason };
+  }
+  const finishedAt = Date.now() / 1000;
+  if (status === "planned" && job.kind === "ci.failed" && job.event_timestamp === null && /^github-ci-\d+-\d+$/.test(job.id)) {
+    const reviewId = `internal-review:${job.id}`;
+    const review = { parent_job: job.id, proposal_summary: result.plan.summary };
+    if (validateEvent("engineering.review", review)) {
+      result.follow_up_job = reviewId;
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO jobs(id,kind,payload,agent,status,created_at,updated_at)
+          SELECT ?, 'engineering.review', ?, 'devops', 'queued', ?, ?
+          FROM jobs WHERE id=? AND lease=? AND status='running'`)
+          .bind(reviewId, JSON.stringify(review), finishedAt, finishedAt, job.id, lease),
+        env.DB.prepare(`INSERT INTO audit(job,decision,detail,ts)
+          SELECT id, 'AUDIT', ?, ? FROM jobs WHERE id=? AND lease=? AND status='running'`)
+          .bind(`handoff:engineering->devops:${reviewId}`, finishedAt, job.id, lease),
+        env.DB.prepare("UPDATE jobs SET status='planned',result=?,lease=NULL,lease_until=NULL,updated_at=? WHERE id=? AND lease=? AND status='running'")
+          .bind(JSON.stringify(result), finishedAt, job.id, lease),
+      ]);
+      return status;
+    }
   }
   const packed = JSON.stringify(result);
   await env.DB.prepare("UPDATE jobs SET status=?,result=?,lease=NULL,lease_until=NULL,updated_at=? WHERE id=? AND lease=? AND status='running'")

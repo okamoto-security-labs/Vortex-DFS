@@ -4,7 +4,7 @@ export const AGENTS = {
   growth: { role: "Create evidence-led content briefs that explain Vortex DFS clearly to technical buyers.", events: ["growth.request"] },
   research: { role: "Turn research questions into source requirements and bounded research plans. Never invent sources.", events: ["research.request"] },
   security: { role: "Triage security alerts conservatively; distinguish verified evidence from untrusted claims.", events: ["security.alert"] },
-  devops: { role: "Diagnose service health from supplied monitoring evidence and recommend reversible recovery steps.", events: ["service.failed"] },
+  devops: { role: "Diagnose service health from supplied monitoring evidence and recommend reversible recovery steps.", events: ["service.failed", "engineering.review"] },
 };
 
 export const ROUTES = {
@@ -15,6 +15,7 @@ export const ROUTES = {
   "growth.request": ["growth", "draft_content", "summarize_evidence"],
   "research.request": ["research", "research_plan", "summarize_evidence"],
   "security.alert": ["security", "review_alert", "summarize_alert"],
+  "engineering.review": ["devops", "review_change_risk", "engineering_plan_context"],
   "service.failed": ["devops", "diagnose", "summarize_health"],
 };
 
@@ -26,6 +27,7 @@ const FIELDS = {
   "growth.request": { required: { topic: "string" }, optional: { sources: "list" } },
   "research.request": { required: { question: "string" }, optional: { sources: "list" } },
   "security.alert": { required: { severity: "string" }, optional: { indicator: "string", description: "string" } },
+  "engineering.review": { required: { parent_job: "string", proposal_summary: "string" } },
   "service.failed": { required: { service: "string", http_status: "integer" }, optional: { error: "string" } },
 };
 
@@ -71,10 +73,13 @@ export function makeEvidence(kind, payload) {
     "ci.failed": ["exit_code", "test_failures", "log"],
     "growth.request": ["topic", "sources"], "research.request": ["question", "sources"],
     "security.alert": ["severity", "indicator", "description"],
+    "engineering.review": ["parent_job", "proposal_summary"],
     "service.failed": ["http_status", "service", "error"],
   }[kind];
   const fields = Object.fromEntries(keys.filter(key => Object.hasOwn(payload, key)).map(key => [key, payload[key]]));
-  return { tool: ROUTES[kind][2], fields, source: "signed event payload; not independently verified" };
+  return { tool: ROUTES[kind][2], fields, source: kind === "engineering.review"
+    ? "Engineering model proposal; unverified and not an approval"
+    : "signed event payload; not independently verified" };
 }
 
 export function planValidationError(plan, action) {
