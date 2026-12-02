@@ -109,6 +109,12 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.step()
         self.assertEqual(captured["agent_messages_untrusted"], ["Review service health around the alert time."])
 
+    def test_handoff_rejects_credential_like_content(self):
+        self.runtime.submit("security.alert", {"severity": "high", "description": "anomalous activity"}, "evt")
+        self.runtime.step()
+        with self.assertRaises(ValueError):
+            self.runtime.handoff("evt", "security", "devops", "Authorization: Bearer do-not-store")
+
     def test_signed_event_freshness_and_integrity(self):
         raw, secret, event_id, timestamp = b'{"kind":"growth.request","payload":{}}', "local-secret", "evt", str(int(time.time()))
         signature = sign_event(secret, timestamp, event_id, raw)

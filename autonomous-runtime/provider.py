@@ -20,7 +20,8 @@ def configured() -> bool:
     base = os.getenv("LLM_BASE_URL", "")
     parsed = urllib.parse.urlsplit(base)
     local = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
-    return bool(base and os.getenv("LLM_MODEL") and (local or os.getenv("LLM_API_KEY")))
+    transport_ok = parsed.scheme == "https" or (parsed.scheme == "http" and local)
+    return bool(base and transport_ok and os.getenv("LLM_MODEL") and (local or os.getenv("LLM_API_KEY")))
 
 
 def plan(task: dict) -> dict:

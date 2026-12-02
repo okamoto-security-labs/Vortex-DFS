@@ -340,6 +340,7 @@ class Runtime:
     def handoff(self, job_id: str, from_agent: str, to_agent: str, message: str) -> int:
         if from_agent not in AGENTS or to_agent not in AGENTS or from_agent == to_agent or not isinstance(message, str) or not 1 <= len(message) <= 1_000:
             raise ValueError("invalid handoff")
+        reject_secrets({"message": message})
         with self.connect() as db:
             row = db.execute("SELECT status,agent FROM jobs WHERE id=?", (job_id,)).fetchone()
             if not row or row["status"] != "planned" or row["agent"] != from_agent:

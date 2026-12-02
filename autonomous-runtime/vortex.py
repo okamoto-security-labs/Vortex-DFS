@@ -48,7 +48,7 @@ class VortexAuthorizer:
                 result = json.loads(response.read(8_192))
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             return {"outcome": "REJECT", "reason": "Vortex unavailable or response invalid"}
-        if result.get("outcome") != "ALLOW":
+        if not isinstance(result, dict) or result.get("outcome") != "ALLOW":
             return {"outcome": "REJECT", "reason": "Vortex denied or did not explicitly allow"}
         return {"outcome": "ALLOW", "policy_id": result.get("policy_id"),
                 "policy_version": result.get("policy_version"), "trace_id": result.get("trace_id")}
