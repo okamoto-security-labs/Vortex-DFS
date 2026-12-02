@@ -36,11 +36,17 @@ if [[ "$STATUS" != "planned" ]]; then
 fi
 echo "LLM planning: planned"
 
-TOOL_RESULT="$(curl --fail --silent --show-error \
+TOOL_HTTP_RESPONSE="$(curl --silent --show-error -w '\n%{http_code}' \
   -X POST "$RUNTIME_URL/v1/tools/execute" \
   -H "Authorization: Bearer $RUNTIME_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
-  --data "{\"event_id\":\"$EVENT_ID\",\"approval_context_complete\":true}")"
+  --data "{\\"event_id\\":\\"$EVENT_ID\\",\\"approval_context_complete\\":true}")"
+TOOL_HTTP_STATUS="${TOOL_HTTP_RESPONSE##*$'\n'}"
+TOOL_RESULT="${TOOL_HTTP_RESPONSE%$'\n'*}"
+if [[ "$TOOL_HTTP_STATUS" != "200" ]]; then
+  printf 'Tool endpoint HTTP %s: %s\n' "$TOOL_HTTP_STATUS" "$TOOL_RESULT" >&2
+  exit 1
+fi
 printf '%s' "$TOOL_RESULT" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
