@@ -1,4 +1,4 @@
-import { AGENTS, ROUTES, containsSecret, makeEvidence, planValidationError, validateEvent, validatePlan } from "./logic.js";
+import { AGENTS, ROUTES, containsSecret, makeEvidence, planValidationError, validateEvent, validatePlan, vortexPermitsDecision } from "./logic.js";
 
 const enc = new TextEncoder();
 const MAX_BODY = 16_000;
@@ -205,13 +205,13 @@ async function executeReadTool(request, env) {
     await audit(env.DB, job.id, "REJECT", "Vortex unavailable or response invalid");
     return json({ authorization: { outcome: "REJECT", reason: "Vortex unavailable or response invalid" }, executed: false }, 403);
   }
-  if (!decision || decision.outcome !== "ALLOW") {
-    await audit(env.DB, job.id, "REJECT", "Vortex denied or did not explicitly allow");
-    return json({ authorization: { outcome: "REJECT", reason: "Vortex denied or did not explicitly allow" }, executed: false }, 403);
+  if (!vortexPermitsDecision(decision)) {
+    await audit(env.DB, job.id, "REJECT", decision?.reason_code || "Vortex denied or did not explicitly permit");
+    return json({ authorization: { outcome: "REJECT", reason: decision?.reason_code || "Vortex denied or did not explicitly permit" }, executed: false }, 403);
   }
   const evidenceResult = makeEvidence(job.kind, payload);
-  await audit(env.DB, job.id, "ALLOW", "read_tool:" + ROUTES[job.kind][2]);
-  return json({ authorization: { outcome: "ALLOW", policy_id: decision.policy_id, policy_version: decision.policy_version, trace_id: decision.trace_id }, executed: true, agent: job.agent, result: evidenceResult });
+  await audit(env.DB, job.id, decision.outcome, "read_tool:" + ROUTES[job.kind][2]);
+  return json({ authorization: { outcome: decision.outcome, reason_code: decision.reason_code || null, policy_id: decision.policy_id, policy_version: decision.policy_version, trace_id: decision.trace_id }, executed: true, agent: job.agent, result: evidenceResult });
 }
 
 export default {
