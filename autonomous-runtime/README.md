@@ -38,6 +38,7 @@ Add these GitHub Actions repository variables:
 
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_D1_DATABASE_ID`
+- `VORTEX_BASE_URL` — HTTPS base URL for the live Vortex API (no `/v1/evaluate` suffix; the runtime adds that route).
 
 Add these repository secrets:
 
@@ -49,7 +50,7 @@ Add these repository secrets:
 
 Then run **Actions → deploy-okamoto-runtime → Run workflow**. The workflow applies the checked-in D1 migration, deploys the Worker, and uploads configured secrets. Keep all secret values in GitHub's secret manager; do not place them in issues, commits, logs, or chat.
 
-`VORTEX_BASE_URL` is a non-secret Worker variable and must point to the Vortex DFS API before authorization can be validated live. No live Vortex `ALLOW` decision has been tested yet.
+The account ID is shown in Cloudflare's account overview. The D1 database ID is shown in that database's details. The Vortex base URL is the HTTPS origin of the API deployment; it is not necessarily the marketing website domain. No live Vortex `ALLOW` decision has been tested yet.
 
 ## Run locally
 
