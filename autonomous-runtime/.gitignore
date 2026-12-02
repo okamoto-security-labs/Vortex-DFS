@@ -6,3 +6,4 @@ __pycache__/
 *.db
 data/
 cloudflare-worker/wrangler.toml
+cloudflare-worker/wrangler.vortex.toml
