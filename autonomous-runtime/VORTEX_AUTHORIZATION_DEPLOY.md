@@ -78,3 +78,12 @@ For the existing deployment, publish only the runtime with `bash deploy-vortex-a
 - Wrangler deployed with `--var GITHUB_CI_POLL:true` and listed the D1 database, Vortex service binding, and one-minute cron.
 - The collector checks at minute 00 and 30 UTC for recent failures in the `main` push workflow. A real GitHub failure reaching the Engineering queue is still unverified in production. The earlier authorization smoke test was run on the previous runtime version.
 - Preserve `GITHUB_CI_POLL = "true"` in the runtime's ignored local `wrangler.toml` under `[vars]`, or pass `--var GITHUB_CI_POLL:true` when deploying.
+
+
+## Engineering to DevOps handoff deployment (2026-12-02)
+
+- Deployed source: `23d3a827f88e09143a2d5a82166b0a1a6576595f`.
+- Cloudflare runtime version: `824229ad-1b9d-4c7a-8a5a-0dce66774eb1`.
+- Wrangler listed the existing D1 database, Vortex service binding, Gemini configuration, CI polling flag, and one-minute cron.
+- Local code validation: 11 tests passed, including the handoff with SQLite and a simulated LLM response.
+- Live CI check: the GitHub Actions API returned no eligible failure within the collector's 24-hour window. The most recent failed push workflow on `main` returned by the API was run `31854494593`, updated on `2026-08-15T00:45:48Z`. The production handoff still needs a qualifying event and confirmation from the runtime's protected report.
