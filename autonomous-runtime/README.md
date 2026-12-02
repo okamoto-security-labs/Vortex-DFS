@@ -107,3 +107,9 @@ Mount a durable volume at `/data` and set `DATABASE_PATH=/data/runtime.db`. SQLi
 ## Verification status
 
 The automated suites use a stub LLM, local HTTP server, and Node's built-in test runner. They verify Python runtime behavior, Cloudflare-independent event logic, and HMAC ingress; they are not evidence of successful calls to Google, Vortex, Cloudflare, or a live production endpoint. Live external integration must be verified after credentials and deployment are configured.
+
+## Queue commercial drafts from a qualified export
+
+Use a UTF-8 CSV with the header `lead_id,company,need` and at most ten companies. Use a durable source identifier per lead and include only company-level facts suitable for the LLM provider. The importer hashes the source identifier, validates the entire batch before intake, and stops at the first failed request. Submitting the same unchanged row again uses the same runtime event ID. An edited row with the same ID may return a conflict. Keep the CSV outside the repository.
+
+From `autonomous-runtime`, run `python3 import_sales_leads.py /path/to/qualified-leads.csv` to validate the batch. Add `--submit` to queue signed events using the existing `RUNTIME_URL` and `RUNTIME_WEBHOOK_SECRET` environment variables. Find each event's draft in the authenticated runtime report. No Worker redeploy is required for the importer. It does not query Vortex Sales or send messages.
