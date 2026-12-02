@@ -193,17 +193,25 @@ async function executeReadTool(request, env) {
     behavior_consistent: true, approval_context_complete: true };
   const base = (env.VORTEX_BASE_URL || "").replace(/\/$/, "");
   if (!base || !env.VORTEX_API_KEY) return json({ authorization: { outcome: "REJECT", reason: "Vortex authorization not configured" }, executed: false }, 403);
-  let decision;
+  let response;
   try {
     const url = new URL(base); if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("invalid endpoint");
-    const response = await fetch(`${base}/v1/evaluate`, { method: "POST", redirect: "manual",
+    response = await fetch(`${base}/v1/evaluate`, { method: "POST", redirect: "manual",
       headers: { "content-type": "application/json", authorization: `Bearer ${env.VORTEX_API_KEY}` },
       body: JSON.stringify({ operation: "AgentToolExecution", payload_size: new TextEncoder().encode(job.payload).length, evidence }) });
-    if (!response.ok || response.status >= 300) throw new Error("Vortex rejected request");
-    decision = await response.json();
   } catch {
-    await audit(env.DB, job.id, "REJECT", "Vortex unavailable or response invalid");
-    return json({ authorization: { outcome: "REJECT", reason: "Vortex unavailable or response invalid" }, executed: false }, 403);
+    await audit(env.DB, job.id, "REJECT", "VORTEX_NETWORK_ERROR");
+    return json({ authorization: { outcome: "REJECT", reason: "VORTEX_NETWORK_ERROR" }, executed: false }, 403);
+  }
+  if (!response.ok || response.status >= 300) {
+    const reason = `VORTEX_HTTP_${response.status}`;
+    await audit(env.DB, job.id, "REJECT", reason);
+    return json({ authorization: { outcome: "REJECT", reason }, executed: false }, 403);
+  }
+  try { decision = await response.json(); }
+  catch {
+    await audit(env.DB, job.id, "REJECT", "VORTEX_INVALID_JSON");
+    return json({ authorization: { outcome: "REJECT", reason: "VORTEX_INVALID_JSON" }, executed: false }, 403);
   }
   if (!vortexPermitsDecision(decision)) {
     await audit(env.DB, job.id, "REJECT", decision?.reason_code || "Vortex denied or did not explicitly permit");
