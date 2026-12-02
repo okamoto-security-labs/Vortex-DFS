@@ -82,6 +82,19 @@ export function makeEvidence(kind, payload) {
     : "signed event payload; not independently verified" };
 }
 
+export function requiresSalesDraft(action) {
+  return action === "draft_outreach" || action === "draft_reply";
+}
+
+export function salesDraftValidationError(draft) {
+  if (!draft || typeof draft !== "object" || Array.isArray(draft) ||
+      Object.keys(draft).sort().join(",") !== "body,subject") return "draft_shape_invalid";
+  if (typeof draft.subject !== "string" || !draft.subject.trim() || draft.subject.length > 120 ||
+      /[\r\n]/.test(draft.subject)) return "draft_subject_invalid";
+  if (typeof draft.body !== "string" || !draft.body.trim() || draft.body.length > 1500) return "draft_body_invalid";
+  return containsSecret(draft) ? "draft_contains_secret" : null;
+}
+
 export function planValidationError(plan, action) {
   if (!plan || typeof plan !== "object" || Array.isArray(plan) || Object.keys(plan).sort().join(",") !== "action,steps,summary") return "plan_shape_invalid";
   if (plan.action !== action) return "plan_action_mismatch";

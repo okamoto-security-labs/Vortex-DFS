@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ROUTES, containsSecret, makeEvidence, planValidationError, validateEvent, validatePlan } from "../src/logic.js";
+import { ROUTES, containsSecret, makeEvidence, planValidationError, salesDraftValidationError, validateEvent, validatePlan } from "../src/logic.js";
 import { verifySignature } from "../src/index.js";
 
 test("routes each supported event to one fixed specialist action", () => {
@@ -42,4 +42,11 @@ test("HMAC webhook authentication binds the timestamp, event ID, and raw body", 
   assert.equal(await verifySignature(secret, timestamp, id, sig, body), true);
   assert.equal(await verifySignature(secret, timestamp, id, sig, new TextEncoder().encode("different")), false);
   assert.equal(await verifySignature(secret, timestamp, id, sig, body, Date.now() + 600_000), false);
+});
+
+test("sales drafts reject sensitive text, send directives, and malformed subjects", () => {
+  assert.equal(salesDraftValidationError({ subject: "Intro", body: "May we talk?" }), null);
+  assert.equal(salesDraftValidationError({ subject: "Intro", body: "Bearer synthetic-token" }), "draft_contains_secret");
+  assert.equal(salesDraftValidationError({ subject: "Intro", body: "Hello", send: true }), "draft_shape_invalid");
+  assert.equal(salesDraftValidationError({ subject: "Intro\nBcc: test", body: "Hello" }), "draft_subject_invalid");
 });
