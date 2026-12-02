@@ -31,7 +31,7 @@ The currently exposed tool returns a bounded evidence summary derived from the a
 
 ## Validation
 
-The repository's Cloudflare Worker suite includes the existing ingress, schema, and HMAC tests plus policy and caller decision tests for authorization, missing scope, failed evidence, unsupported operations, and fail-closed decisions. It was run from the branch with Node's test runner: 10 tests passed, 0 failed. The deployment script also passes `bash -n`. This checks code and script syntax; live authorization health is validated by the script only after Wrangler deploys from the authenticated account.
+The repository's Cloudflare Worker suite includes the existing ingress, schema, and HMAC tests plus policy and caller decision tests for authorization, missing scope, failed evidence, unsupported operations, and fail-closed decisions. It was run from the branch with Node's test runner: 10 tests passed, 0 failed. The deployment script also passes `bash -n`. This checks code and script syntax; the deployment script checks both health endpoints after publishing from the authenticated account.
 
 
 ## Run a real authorization smoke test
@@ -46,3 +46,26 @@ bash smoke-vortex-e2e.sh
 ```
 
 The script submits a new signed research event, waits for the scheduled Gemini plan, explicitly approves only the bounded read-only evidence summarizer, checks that the decision matches the Vortex policy ID and version, and confirms the runtime audit row. It prints no credential. It exits nonzero if planning, authorization, or audit verification fails. Do not paste secret values into chat; the JSON result and event ID are enough to share for diagnosis.
+
+
+## Production verification (2026-12-02)
+
+The authenticated deployment transcript and smoke test confirmed the following:
+
+| Item | Evidence |
+| --- | --- |
+| Source commit | `6fb1b22f6dd6008d8c8bfe076dfcd4d868b0d4a0` |
+| Runtime Worker version | `11438670-45eb-433c-90ab-c6b0d0815c38` |
+| Runtime | https://okamoto-autonomous-runtime.gugaokamoto1.workers.dev/healthz |
+| Vortex policy adapter | https://vortex-dfs-runtime-authorizer.gugaokamoto1.workers.dev/health |
+| Deployment | Wrangler listed the `VORTEX_AUTHORIZER` service binding, existing D1 database, and one-minute cron |
+| Tests before deployment | 10 passed, 0 failed |
+| Signed research event | `vortex-e2e-ff848da747be4d37a9422f729633e7ff`, HTTP 202 |
+| Scheduled plan | `planned`, using `gemini-3.5-flash-lite` |
+| Authorized read | `executed: true`, `AUDIT / AUDIT_REQUIRED`, policy `runtime.agent_tool_execution` version `0.1.0` |
+| Decision trace | `7c98dc9d-e962-4731-b9b6-3e6bce2ce510` |
+| Runtime audit | `Runtime audit: verified` |
+
+The deployed runtime processed a real signed event and executed the bounded evidence summarizer after explicit admin approval and a decision from the separate Vortex policy adapter. Its cron processes incoming jobs without an open terminal. This run did not exercise engineering changes, rollback, live commercial integrations, or the native Vortex DFS backend. Billing was not measured by the smoke test.
+
+For the existing deployment, publish only the runtime with `bash deploy-vortex-authorizer.sh --runtime-only`, then run `bash smoke-vortex-e2e.sh`. The runtime-only path adds the service binding to the local configuration and uses the authorizer and credentials already deployed.
