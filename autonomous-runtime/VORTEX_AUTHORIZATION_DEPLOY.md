@@ -100,3 +100,8 @@ For the existing deployment, publish only the runtime with `bash deploy-vortex-a
 ### Revenue production smoke test
 
 Event `revenue-smoke-1796247576` was submitted with a test company and returned HTTP 202. The authenticated production report subsequently showed `planned` with a populated subject and body and `sales_draft.status = ready_for_review`. This confirms signed intake, cron processing, live provider draft generation, and readback through the admin report. The test did not send a message, ingest a live lead from Vortex Sales, or record a sale.
+
+
+### Revenue draft for a public prospect
+
+The signed event `sales-n8n-mcp-20261202` returned HTTP 202. A subsequent authorized report showed `planned`, a draft subject and body, and `ready_for_review`. This was an outbound prospect selected from public product documentation. It was not an inbound assessment request, authorized contact, sent message, or sale. The draft exposed internal first-sale language, so the prompt was clarified to exclude it from recipient-facing copy. This prompt change is separate from the deployed result.

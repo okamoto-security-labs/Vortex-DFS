@@ -107,7 +107,7 @@ async function providerPlan(env, task) {
   const url = new URL(base);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("invalid LLM endpoint");
   const salesDraft = requiresSalesDraft(task.action)
-    ? ' Also add exactly one draft object with subject (plain text, one line, max 120 characters) and body (plain text, max 1500 characters). Use only supplied facts. Do not invent prices, links, identities, discounts, or commitments. Write a concise, personalized message and a clear next step. Use the language of the lead evidence when clear.'
+    ? ' Also add exactly one draft object with subject (plain text, one line, max 120 characters) and body (plain text, max 1500 characters). Use only supplied facts. Do not invent prices, links, identities, discounts, or commitments. Write a concise, personalized message and a clear next step. Keep internal sales goals, targets, and first-sale language out of the recipient-facing copy. Use the language of the lead evidence when clear.'
     : "";
   let response;
   try {
