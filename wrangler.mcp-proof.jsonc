@@ -1,6 +1,7 @@
 {
   "name": "vortex-mcp-proof",
   "compatibility_date": "2026-10-28",
+  // Workers Builds stages only the public demo HTML in this directory.
   "assets": {
     "directory": "./public"
   },
