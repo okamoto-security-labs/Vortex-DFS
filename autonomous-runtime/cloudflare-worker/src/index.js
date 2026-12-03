@@ -5,6 +5,7 @@ const enc = new TextEncoder();
 const MAX_BODY = 16_000;
 const MAX_RESPONSE = 32_768;
 const LEASE_SECONDS = 180;
+const PROVIDER_TIMEOUT_MS = 20_000;
 const MAX_ATTEMPTS = 3;
 
 class ProviderFailure extends Error {
@@ -110,8 +111,10 @@ async function providerPlan(env, task) {
     ? ' Also add exactly one draft object with subject (plain text, one line, max 120 characters) and body (plain text, max 1500 characters). Use only supplied facts. Do not invent prices, links, identities, discounts, or commitments. Write a concise, personalized message and a clear next step. Keep internal sales goals, targets, and first-sale language out of the recipient-facing copy. Use the language of the lead evidence when clear.'
     : "";
   let response;
+  const signal = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
   try {
     response = await fetch(base.endsWith("/chat/completions") ? base : `${base}/chat/completions`, {
+      signal,
       method: "POST", redirect: "manual", headers: { "content-type": "application/json", authorization: `Bearer ${env.LLM_API_KEY}` },
       body: JSON.stringify({ model: env.LLM_MODEL, stream: false, temperature: 0, max_tokens: 600,
         response_format: { type: "json_object" },
@@ -120,13 +123,17 @@ async function providerPlan(env, task) {
           { role: "user", content: JSON.stringify(task) },
         ] }),
     });
-  } catch { throw new ProviderFailure("provider_network_error", true); }
+  } catch {
+    throw new ProviderFailure(signal.aborted ? "provider_timeout" : "provider_network_error", true);
+  }
   if (!response.ok || response.status >= 300) {
     const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
     throw new ProviderFailure(`provider_http_${response.status}`, retryable);
   }
   let raw;
-  try { raw = await response.text(); } catch { throw new ProviderFailure("provider_invalid_response", true); }
+  try { raw = await response.text(); } catch {
+    throw new ProviderFailure(signal.aborted ? "provider_timeout" : "provider_invalid_response", true);
+  }
   if (raw.length > MAX_RESPONSE) throw new ProviderFailure("provider_response_too_large");
   let envelope;
   try { envelope = JSON.parse(raw); } catch { throw new ProviderFailure("provider_invalid_json", true); }
