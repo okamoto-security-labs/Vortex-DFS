@@ -2,17 +2,14 @@
 import argparse
 import csv
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
 import sys
-import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
-from signing import sign_event
+from sender import NoRedirect, runtime_endpoint, submit_event
 
 MAX_ROWS = 10
 MAX_BYTES = 32_768
@@ -22,11 +19,6 @@ PRIVATE_TEXT = re.compile(
     r"(?:api[_ -]?key|password|token|secret)\s*[:=]|-----BEGIN .*PRIVATE KEY",
     re.IGNORECASE,
 )
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
 
 
 def read_leads(path):
@@ -58,21 +50,8 @@ def read_leads(path):
 
 
 def submit_lead(opener, endpoint, secret, event_id, payload):
-    raw = json.dumps({"kind": "revenue.prospect", "payload": payload},
-                     ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    timestamp = str(int(time.time()))
-    request = urllib.request.Request(endpoint, data=raw, method="POST", headers={
-        "Content-Type": "application/json",
-        "User-Agent": "OkamotoRuntime-SalesImporter/0.1",
-        "X-Event-ID": event_id,
-        "X-Event-Timestamp": timestamp,
-        "X-Event-Signature": sign_event(secret, timestamp, event_id, raw),
-    })
-    with opener.open(request, timeout=10) as response:
-        data = json.loads(response.read(4096))
-        if response.status != 202 or data.get("accepted") is not True or data.get("event_id") != event_id:
-            raise ValueError("unexpected intake response")
-        return "duplicate" if data.get("duplicate") is True else "queued"
+    result = submit_event(opener, endpoint, secret, event_id, "revenue.prospect", payload)
+    return "duplicate" if result.get("duplicate") is True else "queued"
 
 
 def main():
@@ -90,18 +69,21 @@ def main():
 
     base = os.getenv("RUNTIME_URL", "").rstrip("/")
     secret = os.getenv("RUNTIME_WEBHOOK_SECRET", "")
-    url = urllib.parse.urlsplit(base)
-    if not secret or url.scheme != "https" or not url.hostname or url.username or url.password or url.path or url.query or url.fragment:
-        parser.error("set RUNTIME_WEBHOOK_SECRET and an HTTPS origin in RUNTIME_URL")
+    try:
+        endpoint = runtime_endpoint(base)
+    except ValueError:
+        parser.error("set an HTTPS origin in RUNTIME_URL")
+    if not secret:
+        parser.error("set RUNTIME_WEBHOOK_SECRET")
     opener = urllib.request.build_opener(NoRedirect())
     for event_id, payload in leads:
         try:
-            status = submit_lead(opener, base + "/v1/events", secret, event_id, payload)
+            status = submit_lead(opener, endpoint, secret, event_id, payload)
             print(f"{event_id} {status}")
         except urllib.error.HTTPError as exc:
             print(f"{event_id} HTTP {exc.code}; import stopped", file=sys.stderr)
             return 1
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError):
             print(f"{event_id} intake unavailable; import stopped", file=sys.stderr)
             return 1
     return 0
