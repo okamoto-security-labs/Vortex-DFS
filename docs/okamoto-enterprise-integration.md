@@ -39,3 +39,11 @@ A branch `integration/okamoto-enterprise` reúne o Runtime do PR [#64](https://g
 - Verificar em staging o caminho Factory → Runtime → DFS com a política e a auditoria do ambiente. Configurar a promoção autorizada de planos do Runtime em missões, mantendo conteúdo externo como evidência.
 - Autorizar a atualização da unidade existente depois da validação de staging. Nenhuma configuração do serviço ativo, merge ou implantação remota foi alterada.
 - O responsável por Vortex Sales deve identificar a fonte autorizada do export e dos números do funil. Nenhum lead real, transação ou valor de receita foi usado no teste.
+
+## Telemetria persistente no GitHub
+
+A unidade de usuário `okamoto-factory-telemetry.service` publica na issue #67 a cada cinco minutos. Ela usa a sessão GitHub CLI existente e redescobre o comentário a cada execução pelo marcador e autor. Na primeira publicação, cria um comentário. Nas seguintes, atualiza o mesmo registro. Um lock local impede dois publicadores simultâneos. A recuperação em outro host exige parar primeiro a unidade no host anterior.
+
+O comentário usa um esquema fixo. Publica SHA e branch aprovada, contagem de missões por perfil e etapa, checks conhecidos do draft #68, estados de unidades e próximos passos. O SQLite é aberto somente para leitura. Em ausência da fila persistente, o comentário registra a indisponibilidade. Nenhum log bruto, identificador de missão, texto da issue ou mensagem arbitrária entra na renderização. Erros de transporte geram mensagem genérica no journal e uma tentativa no ciclo seguinte.
+
+A unidade instala o script em `~/.local/lib/okamoto-factory/telemetry.py` e lê a fila canônica de `~/.local/state/okamoto-factory/missions.db`. Configure a Factory para usar esse diretório de estado quando houver ativação autorizada. A cópia do script instalada precisa ser atualizada quando o programa mudar. O serviço de usuário acompanha o gerenciador systemd do usuário. Uma máquina que precisa publicar antes do primeiro login ou após logout deve manter esse gerenciador ativo com linger.
