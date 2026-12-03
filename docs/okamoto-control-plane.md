@@ -37,3 +37,7 @@ Procedimento de staging:
 6. Promover somente com os gates vigentes. Conferir o inventário imediatamente antes da promoção, incluindo a versão `89543b6a-344f-4303-9eb9-3c5743b8a11d`, rotas legadas e bindings. Em caso de regressão após a promoção, restaurar a versão registrada pelo procedimento Wrangler aprovado e verificar versão, percentual e rotas antigas. A reversão de código não desfaz estados D1; manter as migrações aditivas e reconciliar recibos em separado.
 
 Os testes de contrato locais exercitam autenticação separada, recusa antes de decisão auditada, validação da assinatura na fila existente, deduplicação e recibo terminal. Eles simulam a identidade e a decisão do Vortex e não equivalem a um canário hospedado. O gateway permanece sem publicação até que as dependências de identidade, autorização e staging sejam provisionadas.
+
+## Separação da autenticação experimental
+
+O Control Plane autentica a identidade MCP pelo verificador configurado no gateway e a entrega por identidade de transporte separada mais HMAC-SHA256 na fila Factory. O assinador LWE experimental não participa dessas decisões. Seus consumidores no backend são os endpoints PQC legados, o benchmark e a persistência de chaves legadas. A correção de verificação mantém a serialização e a geração existentes e restringe resíduos aos valores produzidos pelo gerador de chaves. O algoritmo experimental continua impróprio para identidade de produção.
