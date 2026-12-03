@@ -128,7 +128,7 @@ export function controlPlane({ authenticate, allowedOrigins = [], authorizeAndAu
     if (message.method === "ping") return reply({});
     if (message.method === "tools/list") {
       return reply({ tools: Object.entries(specifications)
-        .filter(([, [scope]]) => actor.scopes.includes(scope))
+        .filter(([name, [scope]]) => actor.scopes.includes(scope) && typeof operations[name] === "function")
         .map(([name, [, description, inputSchema]]) => ({ name, description, inputSchema })) });
     }
     if (message.method !== "tools/call") return error(-32601, "Method not found");
@@ -138,6 +138,7 @@ export function controlPlane({ authenticate, allowedOrigins = [], authorizeAndAu
     const args = message.params?.arguments ?? {};
     if (!valid(args, schema)) return error(-32602, "Invalid tool arguments");
     if (!actor.scopes.includes(scope)) return error(-32003, "Scope denied");
+    if (typeof operations[name] !== "function") return error(-32000, "Authorized backend unavailable");
     try {
       // This dependency must bind the authorization decision to actor, tool
       // and arguments and confirm that the Vortex audit was committed.
