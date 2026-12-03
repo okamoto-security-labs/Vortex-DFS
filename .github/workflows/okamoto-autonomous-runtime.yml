@@ -1,9 +1,9 @@
 name: runtime-ci
 on:
   push:
-    paths: ["autonomous-runtime/**"]
+    paths: ["autonomous-runtime/**", ".github/workflows/okamoto-autonomous-runtime.yml"]
   pull_request:
-    paths: ["autonomous-runtime/**"]
+    paths: ["autonomous-runtime/**", ".github/workflows/okamoto-autonomous-runtime.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,3 +28,12 @@ jobs:
       - run: node --experimental-sqlite --test control-plane/mcp.test.mjs
       - run: npm test
         working-directory: autonomous-runtime/cloudflare-worker
+      - name: Check Cloudflare module bundles
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          for entry in cloudflare-worker/src/index.js vortex-authorizer/src/index.js control-plane/mount.mjs; do
+            npm exec --yes --package=wrangler@4.170.0 -- wrangler deploy "$entry" \
+              --dry-run --name okamoto-preflight --compatibility-date 2026-12-02 \
+              --outdir "$RUNNER_TEMP/okamoto-bundles/${entry%%/*}"
+          done
