@@ -1,5 +1,6 @@
 """Deliver signed remote canaries to the existing local Factory queue."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -29,20 +30,29 @@ def post(opener, endpoint, token, data):
 
 
 def cycle(queue, opener, endpoint, token, signing_key):
+    destination = hashlib.sha256(endpoint.encode()).hexdigest()
     envelope = post(opener, endpoint + "/pull", token, {})
-    if envelope is None:
-        return
-    if not isinstance(envelope, dict) or not isinstance(envelope.get("mission"), dict):
-        raise ValueError("invalid remote envelope")
-    if envelope["mission"].get("role") != "codex_smoke":
-        raise ValueError("unsupported remote role")
-    queue.submit(envelope, signing_key, int(time.time()))
-    row = queue.db.execute("SELECT status FROM missions WHERE id=?", (envelope["id"],)).fetchone()
-    if row["status"] in TERMINAL:
+    if envelope is not None:
+        if not isinstance(envelope, dict) or not isinstance(envelope.get("mission"), dict):
+            raise ValueError("invalid remote envelope")
+        if envelope["mission"].get("role") != "codex_smoke":
+            raise ValueError("unsupported remote role")
+        queue.submit(envelope, signing_key, int(time.time()), receipt_destination=destination)
+
+    filters = ",".join("?" for _ in TERMINAL)
+    pending = queue.db.execute(
+        f"""SELECT m.id, m.status FROM courier_pending_receipts p JOIN missions m ON m.id=p.mission_id
+            WHERE p.destination=? AND m.status IN ({filters}) ORDER BY m.rowid LIMIT 25""",
+        (destination, *sorted(TERMINAL)),
+    ).fetchall()
+    for row in pending:
         response = post(opener, endpoint + "/receipt", token,
-                        {"mission_id": envelope["id"], "status": row["status"]})
+                        {"mission_id": row["id"], "status": row["status"]})
         if response != {"accepted": True}:
             raise ValueError("invalid courier receipt")
+        with queue.db:
+            queue.db.execute("DELETE FROM courier_pending_receipts WHERE mission_id=? AND destination=?",
+                             (row["id"], destination))
 
 
 def main():

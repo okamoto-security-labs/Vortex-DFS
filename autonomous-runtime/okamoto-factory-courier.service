@@ -1,0 +1,20 @@
+[Unit]
+Description=Okamoto Factory authenticated outbound courier
+After=network-online.target okamoto-factory-executor.service
+Wants=network-online.target
+Requires=okamoto-factory-executor.service
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/okamoto-factory/courier.conf
+ExecStart=/usr/bin/python3 %h/.local/lib/okamoto-factory/executor/control_plane_courier.py --state %h/.local/state/okamoto-factory
+UMask=0077
+Restart=on-failure
+RestartSec=30s
+NoNewPrivileges=yes
+PrivateTmp=yes
+MemoryMax=256M
+TasksMax=16
+
+[Install]
+WantedBy=default.target

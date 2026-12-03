@@ -18,7 +18,8 @@ ROLES = ("architecture", "development", "security", "qa", "sre", "revenue", "cod
 STATUSES = ("queued", "running", "validated", "expired", "commit_denied",
             "executor_error", "validation_failed", "interrupted", "codex_verified", "codex_failed", "codex_disabled")
 BRANCHES = ("factory/autonomous-v1", "integration/okamoto-enterprise", "main")
-SERVICES = ("okamoto-factory.service", "okamoto-factory-executor.service", "okamoto-factory-telemetry.service")
+SERVICES = ("okamoto-factory.service", "okamoto-factory-executor.service",
+            "okamoto-factory-courier.service", "okamoto-factory-telemetry.service")
 SERVICE_STATES = ("active", "inactive", "activating", "deactivating", "failed",
                   "reloading", "maintenance", "refreshing")
 CHECKS = {"build_and_test": "Vortex DFS", "tests": "Runtime",
@@ -113,7 +114,7 @@ def ci_status():
         return ["Consulta ao CI indisponível. Nova tentativa no próximo heartbeat."]
 
 
-def render(repo, mission_db):
+def render(repo, mission_db, executor_repo=None):
     service_lines = []
     for name in SERVICES:
         try:
@@ -124,15 +125,19 @@ def render(repo, mission_db):
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return "\n".join([
         MARKER, "## Okamoto Factory", f"Heartbeat UTC `{stamp}` · intervalo de 5 minutos",
-        "", "**Checkout local**", repository_status(repo),
-        "", "**Missão e etapas da fila**", *mission_status(mission_db),
+        "", "**Checkouts**", "- Legado — " + repository_status(repo),
+        "- Executor — " + repository_status(executor_repo) if executor_repo else "- Executor — checkout indisponível",
+        "", "**Missões e perfis da fila**", *mission_status(mission_db),
         "", "**Resultados e bloqueios de CI**", *ci_status(),
         "", "**Entregas concluídas**",
         "- Branch de integração publicada e draft #68 aberto.",
-        "- Executor validado em staging com seis perfis determinísticos.",
+        "- Staging local validou seis perfis determinísticos e um despacho Codex real.",
+        "", "**Implantação e Revenue**",
+        "- Versões ativas do Cloudflare exigem leitura autenticada do inventário de deploys.",
+        "- Conversões pagas exigem fonte agregada de Sales e conciliação por coorte.",
         "", "**Próximas ações**",
-        "- Reconciliar falhas de CI e validar o despacho Codex autenticado em isolamento.",
-        "- Validar Runtime Cloudflare autenticado e integrar dados comerciais agregados autorizados.",
+        "- Diagnosticar checks com falha e validar a identidade do ChatGPT e a auditoria Vortex no staging hospedado.",
+        "- Reconciliar os agregados comerciais autorizados quando disponíveis.",
         "", "**Serviços locais**", *service_lines,
     ])
 
@@ -140,6 +145,7 @@ def render(repo, mission_db):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", type=Path, required=True)
+    parser.add_argument("--executor-repo", type=Path)
     parser.add_argument("--mission-db", type=Path, required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--once", action="store_true")
@@ -150,7 +156,7 @@ def main():
         while True:
             started = time.monotonic()
             try:
-                status_comment(render(args.repo, args.mission_db.absolute()))
+                status_comment(render(args.repo, args.mission_db.absolute(), args.executor_repo))
             except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
                 print("Heartbeat publication failed; retry scheduled", file=sys.stderr, flush=True)
                 if args.once:

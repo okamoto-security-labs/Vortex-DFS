@@ -41,3 +41,5 @@ Os testes de contrato locais exercitam autenticação separada, recusa antes de 
 ## Separação da autenticação experimental
 
 O Control Plane autentica a identidade MCP pelo verificador configurado no gateway e a entrega por identidade de transporte separada mais HMAC-SHA256 na fila Factory. O assinador LWE experimental não participa dessas decisões. Seus consumidores no backend são os endpoints PQC legados, o benchmark e a persistência de chaves legadas. A correção de verificação mantém a serialização e a geração existentes e restringe resíduos aos valores produzidos pelo gerador de chaves. O algoritmo experimental continua impróprio para identidade de produção.
+
+O courier usa `courier_pending_receipts` no mesmo SQLite da Factory. A aceitação do envelope e o registro do destino do recibo são atômicos. Se uma missão já começou e a janela de entrega remota expirar, o resultado terminal ainda pode ser devolvido após reinício do courier. O gateway aceita repetir o mesmo recibo confirmado sem permitir mudança de um resultado terminal. A unidade `okamoto-factory-courier.service` só deve ser habilitada quando houver uma identidade e um endpoint de staging validados.

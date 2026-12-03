@@ -112,6 +112,7 @@ test("gateway requires an authorized identity and audited approval; executor use
     assert.equal(envelope.signature, "sha256=" + expected);
     const receipt = { mission_id: args.request_id, status: "codex_verified" };
     assert.equal((await deliver(connect("/receipt", "executor-identity", receipt))).status, 200);
+    assert.equal((await deliver(connect("/receipt", "executor-identity", receipt))).status, 200);
     assert.equal((await deliver(connect("/receipt", "executor-identity", { ...receipt, status: "queued" }))).status, 409);
     assert.equal((await deliver(connect("/pull", "executor-identity"))).status, 204);
     const query = { name: "missions_get", args: { mission_id: args.request_id } };

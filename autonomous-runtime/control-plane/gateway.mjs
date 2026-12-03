@@ -1,3 +1,4 @@
+import { readBody } from "./mcp.mjs";
 import { dispatchWithOutbox } from "./outbox.mjs";
 
 const id = /^[a-f0-9]{32}$/;
@@ -39,7 +40,7 @@ export function privateGateway({ db, verifyIdentity, authorizeAndAudit, readOper
           scope => configured.some(name => scopeByTool[name] === scope)) });
       }
       if (path !== "/authorize" && path !== "/call") return reply({ error: "operation denied" }, 404);
-      const { name, args } = await request.json();
+      const { name, args } = await readBody(request);
       if (!configured.includes(name) || !actor.scopes.includes(scopeByTool[name]) ||
           !args || typeof args !== "object" || Array.isArray(args)) {
         return reply({ error: "scope denied" }, 403);
@@ -85,7 +86,7 @@ export function executorDelivery({ db, verifyExecutor, signingKey, approvedCommi
     }
     const path = new URL(request.url).pathname;
     const timestamp = clock();
-    if (path.endsWith("/pull")) {
+    if (path === "/pull" || path === "/control-plane/executor/pull") {
       const row = await db.prepare(`SELECT d.request_id, d.commit_sha, d.expires
         FROM control_plane_dispatch d LEFT JOIN control_plane_receipt r ON d.request_id=r.request_id
         WHERE d.commit_sha=? AND d.expires>? AND r.request_id IS NULL
@@ -98,16 +99,23 @@ export function executorDelivery({ db, verifyExecutor, signingKey, approvedCommi
       return reply({ id: row.request_id, timestamp, mission,
         signature: await signature(signingKey, timestamp, row.request_id, mission) });
     }
-    if (path.endsWith("/receipt")) {
-      const { mission_id, status } = await request.json();
-      if (!matches(mission_id, id) || !executorStates.has(status)) return reply({ error: "invalid receipt" }, 400);
+    if (path === "/receipt" || path === "/control-plane/executor/receipt") {
+      let receiptBody;
+      try { receiptBody = await readBody(request); } catch { return reply({ error: "invalid receipt" }, 400); }
+      const { mission_id, status } = receiptBody ?? {};
+      if (!matches(mission_id, id) || !executorStates.has(status) ||
+          Object.keys(receiptBody).length !== 2) return reply({ error: "invalid receipt" }, 400);
       const row = await db.prepare(`INSERT INTO control_plane_receipt (request_id,status,updated_at)
         SELECT request_id,?,? FROM control_plane_dispatch WHERE request_id=? AND commit_sha=?
         ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,updated_at=excluded.updated_at
         WHERE control_plane_receipt.status IN ('queued','running')
         AND (control_plane_receipt.status != 'running' OR excluded.status != 'queued')
         RETURNING request_id`).bind(status, timestamp, mission_id, approvedCommit).first();
-      return row ? reply({ accepted: true }) : reply({ error: "receipt unavailable" }, 409);
+      if (row) return reply({ accepted: true });
+      const receipt = await db.prepare(`SELECT r.status FROM control_plane_receipt r
+        JOIN control_plane_dispatch d ON d.request_id=r.request_id
+        WHERE d.request_id=? AND d.commit_sha=?`).bind(mission_id, approvedCommit).first();
+      return receipt?.status === status ? reply({ accepted: true }) : reply({ error: "receipt unavailable" }, 409);
     }
     return reply({ error: "route denied" }, 404);
   };

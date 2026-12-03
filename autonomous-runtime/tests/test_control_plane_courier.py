@@ -22,7 +22,7 @@ class CourierTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             queue = Queue(Path(directory) / "missions.db")
             try:
-                with patch("control_plane_courier.post", side_effect=[envelope, envelope, {"accepted": True}]) as post:
+                with patch("control_plane_courier.post", side_effect=[envelope, None, {"accepted": True}]) as post:
                     cycle(queue, None, "https://fixture.invalid", "synthetic-transport-token", key)
                     queue.claim(stamp)
                     queue.finish(identifier, "codex_verified")

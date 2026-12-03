@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 -I %h/.local/lib/okamoto-factory/telemetry.py --repo %h/okamoto-factory/Vortex-DFS --mission-db %h/.local/state/okamoto-factory/missions.db --state %h/.local/state/okamoto-factory-telemetry
+ExecStart=/usr/bin/python3 -I %h/.local/lib/okamoto-factory/telemetry.py --repo %h/okamoto-factory/Vortex-DFS --executor-repo %h/.local/share/okamoto-factory/executor-repo --mission-db %h/.local/state/okamoto-factory/missions.db --state %h/.local/state/okamoto-factory-telemetry
 Environment=GH_PROMPT_DISABLED=1
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 UMask=0077

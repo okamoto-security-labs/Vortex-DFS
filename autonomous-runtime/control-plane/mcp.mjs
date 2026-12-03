@@ -75,7 +75,7 @@ const json = (body, status = 200) => Response.json(body, {
   status, headers: { "Cache-Control": "no-store" },
 });
 
-async function readBody(request) {
+export async function readBody(request) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error("missing body");
   const decoder = new TextDecoder("utf-8", { fatal: true });

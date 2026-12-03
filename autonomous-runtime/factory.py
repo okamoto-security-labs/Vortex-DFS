@@ -46,6 +46,11 @@ class Queue:
                 id TEXT PRIMARY KEY, commit_sha TEXT NOT NULL, role TEXT NOT NULL,
                 expires INTEGER NOT NULL, status TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS courier_pending_receipts(
+                mission_id TEXT PRIMARY KEY NOT NULL,
+                destination TEXT NOT NULL,
+                FOREIGN KEY(mission_id) REFERENCES missions(id)
+            );
             CREATE TABLE IF NOT EXISTS mission_audit(
                 sequence INTEGER PRIMARY KEY, time INTEGER NOT NULL,
                 mission TEXT NOT NULL, status TEXT NOT NULL
@@ -56,7 +61,7 @@ class Queue:
         self.db.execute("INSERT INTO mission_audit(time, mission, status) VALUES(?,?,?)",
                         (int(time.time()), mission, status))
 
-    def submit(self, envelope, secret, now):
+    def submit(self, envelope, secret, now, receipt_destination=None):
         if set(envelope) != {"id", "timestamp", "signature", "mission"}:
             raise ValueError("invalid envelope")
         mission_id, stamp, signature, mission = (
@@ -83,6 +88,8 @@ class Queue:
             if prior is not None:
                 if tuple(prior) != (commit, role, expires):
                     raise ValueError("mission ID collision")
+                if receipt_destination is not None:
+                    self.track_receipt(mission_id, receipt_destination)
                 self.audit(mission_id, "duplicate")
                 return "duplicate"
             self.transition("queued", "expired", now)
@@ -91,8 +98,18 @@ class Queue:
                 raise ValueError("queue full")
             self.db.execute("INSERT INTO missions VALUES(?,?,?,?,'queued')",
                             (mission_id, commit, role, expires))
+            if receipt_destination is not None:
+                self.track_receipt(mission_id, receipt_destination)
             self.audit(mission_id, "queued")
         return "queued"
+
+    def track_receipt(self, mission_id, destination):
+        self.db.execute("INSERT OR IGNORE INTO courier_pending_receipts VALUES(?,?)",
+                        (mission_id, destination))
+        owner = self.db.execute("SELECT destination FROM courier_pending_receipts WHERE mission_id=?",
+                                (mission_id,)).fetchone()
+        if owner["destination"] != destination:
+            raise ValueError("mission receipt destination collision")
 
     def transition(self, source, target, expires=None):
         sql = "UPDATE missions SET status=? WHERE status=?"
