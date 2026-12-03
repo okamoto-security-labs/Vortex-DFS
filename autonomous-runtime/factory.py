@@ -134,8 +134,6 @@ def git(repo, *args):
 
 def isolated(source, command, seconds, directory="/src"):
     return subprocess.run([
-        "/usr/bin/prlimit", "--as=805306368", "--cpu=60", "--fsize=8388608",
-        "--nofile=128", "--nproc=256", "--core=0", "--",
         "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent",
         "--cap-drop", "ALL", "--clearenv",
         "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
@@ -143,7 +141,8 @@ def isolated(source, command, seconds, directory="/src"):
         "--dev", "/dev", "--proc", "/proc", "--size", "67108864", "--tmpfs", "/tmp",
         "--ro-bind", str(source), "/src", "--chdir", directory,
         "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/bin:/bin",
-        *command,
+        "/usr/bin/prlimit", "--as=805306368", "--cpu=60", "--fsize=8388608",
+        "--nofile=128", "--nproc=256", "--core=0", "--", *command,
     ], env=GIT_ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, timeout=seconds).returncode == 0
 
