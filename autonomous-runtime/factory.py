@@ -26,6 +26,7 @@ ROLES = {
     "sre": ("test_release_runtime.py",),
     "revenue": ("test_import_sales_leads.py",),
 }
+CODEX_ROLE = "codex_smoke"
 SHA = re.compile(r"[a-f0-9]{40}")
 ID = re.compile(r"[a-f0-9]{32}")
 MAX_INPUT = 4096
@@ -67,7 +68,7 @@ class Queue:
             raise ValueError("invalid envelope fields")
         commit, role, expires = (mission[key] for key in ("commit_sha", "role", "expires"))
         if (not isinstance(commit, str) or not SHA.fullmatch(commit)
-                or not isinstance(role, str) or role not in ROLES
+                or not isinstance(role, str) or role not in (*ROLES, CODEX_ROLE)
                 or type(expires) is not int or not stamp < expires <= stamp + 3600
                 or stamp > now + 30 or now >= expires):
             raise ValueError("invalid or expired mission")
@@ -147,7 +148,34 @@ def isolated(source, command, seconds, directory="/src"):
         stderr=subprocess.DEVNULL, timeout=seconds).returncode == 0
 
 
-def validate(repo, state, approved_commit, mission):
+def codex_smoke(location, executable, seconds):
+    # The fixed exercise sends no repository content, mission input or secrets.
+    result = subprocess.run([
+        executable, "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+        "--disable", "hooks", "--disable", "shell_tool", "--disable", "unified_exec",
+        "--disable", "enable_mcp_apps", "--sandbox", "read-only", "--ask-for-approval", "never",
+        "--cd", str(location), "--json",
+        "This is a synthetic health check. Do not use tools. What is 17 multiplied by 19? "
+        "Reply with only the integer.",
+    ], env={**GIT_ENV, "HOME": str(Path.home()), "LANG": "C.UTF-8"},
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        timeout=seconds, text=True, check=False)
+    if result.returncode or len(result.stdout) > 250_000:
+        return "codex_failed"
+    try:
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        items = [event["item"] for event in events if event["type"] == "item.completed"]
+        allowed = {"agent_message", "reasoning"}
+        answer = [item["text"].strip() for item in items if item["type"] == "agent_message"]
+        completed = any(event["type"] == "turn.completed" for event in events)
+        if completed and answer == ["323"] and all(item["type"] in allowed for item in items):
+            return "codex_verified"
+    except (ValueError, KeyError, TypeError):
+        pass
+    return "codex_failed"
+
+
+def validate(repo, state, approved_commit, mission, codex=None):
     if mission["commit_sha"] != approved_commit:
         return "commit_denied"
     if mission["expires"] <= time.time():
@@ -155,11 +183,16 @@ def validate(repo, state, approved_commit, mission):
     name = "factory/validate/" + mission["id"]
     location = state / mission["id"]
     # Keep branches as evidence. Use a private staging checkout per mission.
-    git(repo, "worktree", "add", "--no-track", "-b", name, str(location), approved_commit)
+    if mission["role"] == CODEX_ROLE and codex is None:
+        return "codex_disabled"
+    checkout = ("--no-checkout",) if mission["role"] == CODEX_ROLE else ()
+    git(repo, "worktree", "add", *checkout, "--no-track", "-b", name, str(location), approved_commit)
     try:
         seconds = min(90, mission["expires"] - time.time())
         if seconds <= 0:
             return "expired"
+        if mission["role"] == CODEX_ROLE:
+            return codex_smoke(location, codex, seconds)
         command = ("/usr/bin/python3", "-B", "-m", "unittest", "discover",
                    "-s", "/src/autonomous-runtime/tests", "-p", *ROLES[mission["role"]])
         return "validated" if isolated(location, command, seconds, "/src/autonomous-runtime") else "validation_failed"
@@ -174,7 +207,7 @@ def worker_lock(state):
         yield
 
 
-def worker(queue, state, repo, approved_commit, parallel, once):
+def worker(queue, state, repo, approved_commit, parallel, once, codex=None):
     with worker_lock(state):
         if os.getuid() == 0 or git(repo, "rev-parse", "--verify", approved_commit + "^{commit}") != approved_commit:
             raise ValueError("worker requires a non-root user and an approved local commit")
@@ -197,7 +230,7 @@ def worker(queue, state, repo, approved_commit, parallel, once):
                     mission = queue.claim(int(time.time()))
                     if mission is None:
                         break
-                    task = pool.submit(validate, repo, state, approved_commit, dict(mission))
+                    task = pool.submit(validate, repo, state, approved_commit, dict(mission), codex)
                     running[task] = mission["id"]
                 if once and not running:
                     return
@@ -246,7 +279,7 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     issue = commands.add_parser("sign")
     issue.add_argument("commit_sha")
-    issue.add_argument("role", choices=ROLES)
+    issue.add_argument("role", choices=(*ROLES, CODEX_ROLE))
     commands.add_parser("submit")
     commands.add_parser("status")
     publish = commands.add_parser("draft-pr")
@@ -257,6 +290,7 @@ def main():
     run.add_argument("--repo", type=Path, required=True)
     run.add_argument("--commit", required=True)
     run.add_argument("--parallel", choices=(1, 2, 3, 4), default=2, type=int)
+    run.add_argument("--codex", type=Path)
     run.add_argument("--once", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
@@ -311,7 +345,7 @@ def main():
         if not SHA.fullmatch(args.commit):
             raise ValueError("invalid approved commit")
         (state / "probe").mkdir(exist_ok=True)
-        worker(queue, state, args.repo.resolve(), args.commit, args.parallel, args.once)
+        worker(queue, state, args.repo.resolve(), args.commit, args.parallel, args.once, str(args.codex.resolve()) if args.codex else None)
 
 
 if __name__ == "__main__":

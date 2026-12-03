@@ -1,0 +1,21 @@
+[Unit]
+Description=Okamoto Factory persistent executor
+Conflicts=okamoto-factory.service
+After=okamoto-factory.service
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/okamoto-factory/executor.conf
+ExecStart=/usr/bin/python3 %h/.local/lib/okamoto-factory/executor/factory.py --state %h/.local/state/okamoto-factory worker --repo %h/.local/share/okamoto-factory/executor-repo --commit ${FACTORY_APPROVED_COMMIT} --parallel 2 --codex %h/.local/bin/codex
+UMask=0077
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=20s
+NoNewPrivileges=yes
+PrivateTmp=yes
+MemoryMax=2G
+TasksMax=128
+CPUQuota=200%
+
+[Install]
+WantedBy=default.target

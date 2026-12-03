@@ -14,11 +14,11 @@ import time
 REPOSITORY = "okamoto-security-labs/Vortex-DFS"
 ISSUE = f"repos/{REPOSITORY}/issues/67"
 MARKER = "<!-- okamoto-factory-telemetry:v1 -->"
-ROLES = ("architecture", "development", "security", "qa", "sre", "revenue")
+ROLES = ("architecture", "development", "security", "qa", "sre", "revenue", "codex_smoke")
 STATUSES = ("queued", "running", "validated", "expired", "commit_denied",
-            "executor_error", "validation_failed", "interrupted")
+            "executor_error", "validation_failed", "interrupted", "codex_verified", "codex_failed", "codex_disabled")
 BRANCHES = ("factory/autonomous-v1", "integration/okamoto-enterprise", "main")
-SERVICES = ("okamoto-factory.service", "okamoto-factory-telemetry.service")
+SERVICES = ("okamoto-factory.service", "okamoto-factory-executor.service", "okamoto-factory-telemetry.service")
 SERVICE_STATES = ("active", "inactive", "activating", "deactivating", "failed",
                   "reloading", "maintenance", "refreshing")
 CHECKS = {"build_and_test": "Vortex DFS", "tests": "Runtime",
