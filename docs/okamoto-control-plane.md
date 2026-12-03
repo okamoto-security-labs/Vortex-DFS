@@ -12,3 +12,13 @@ A integração exige o código-fonte e o fluxo de release do Worker existente, s
 - Fornecer operações de leitura do estado persistente, evidências de staging, metadados de Workers e logs já classificados. Revenue só deve retornar agregados de uma coorte reconciliada e autorizada.
 
 Os testes locais exercitam inicialização autenticada, enumeração por escopo, rejeição de campos extras, auditoria antes do despacho, redução da resposta e SQL de aprovação em SQLite. O D1 implantado, a autorização real pelo DFS e a conexão autenticada no ChatGPT permanecem por validar. Nenhuma porta local pública é necessária para o desenho e nenhum serviço novo foi contratado.
+
+## Recuperação e preparação do Worker existente
+
+O Wrangler 4.170.0 autenticou pela sessão existente. A implantação mais recente no histórico direcionava 100% do tráfego para `89543b6a-344f-4303-9eb9-3c5743b8a11d`. A implantação anterior, `aa28dad5`, também aparece no histórico. A listagem retornou primeiro o registro mais antigo.
+
+O fonte original de edição não apareceu na busca local. O snapshot implantado foi recuperado com `wrangler init --from-dash vortex-intelligence-mcp --no-delegate-c3` em diretório privado. A tentativa com delegação ao C3 produziu um template e foi descartada como fonte de integração. O snapshot, a configuração recuperada e o candidato ficaram fora do Git. No candidato, somente o entrypoint mudou na configuração. O módulo legado e o binding D1 foram comparados com a cópia recuperada.
+
+`mountControlPlane(legacy)` encaminha qualquer rota diferente de `/control-plane/mcp` ao handler existente. A nova rota usa o binding privado `CONTROL_PLANE_GATEWAY`, separado dos tokens de leitura e sincronização. O gateway precisa autenticar o bearer do ChatGPT, autorizar e auditar a operação no Vortex e aplicar a autorização novamente na fronteira que executa a chamada. A ausência desse binding retorna indisponibilidade. A implantação atual usa bearer próprio nas rotas legadas. A configuração da identidade do ChatGPT e a descoberta OAuth da rota nova dependem do gateway autorizado.
+
+O dry-run do Wrangler empacotou o candidato. O bundle passou testes locais com identidade sintética para os contratos MCP, isolamento entre tokens e encaminhamento das rotas antigas. O teste usou fixtures e não acessou dados do D1 de produção. O staging hospedado e a conexão autenticada no ChatGPT dependem do gateway e de uma identidade autorizada. Nenhum upload, deploy, migração ou rollback foi executado. A versão ativa permanece o ponto de referência para reversão.
