@@ -50,6 +50,11 @@ class HttpIngressTests(unittest.TestCase):
         self.assertEqual(result["status"], "planned")
         self.assertEqual(self.runtime.report()["jobs"][0]["id"], "http-event-1")
 
+    def test_health_endpoint_reports_status(self):
+        with urllib.request.urlopen(self.url + "/healthz", timeout=3) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(json.load(response)["status"], "ok")
+
     def test_bad_signature_is_rejected(self):
         raw = b'{"kind":"growth.request","payload":{}}'
         with self.assertRaises(urllib.error.HTTPError) as err:
