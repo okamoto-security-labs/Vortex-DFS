@@ -21,14 +21,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m unittest discover -s tests -v
+      - id: python_tests
+        run: python -m unittest discover -s tests -v
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --experimental-sqlite --test control-plane/mcp.test.mjs
-      - run: npm test
+      - id: mcp_tests
+        run: node --experimental-sqlite --test control-plane/mcp.test.mjs
+      - id: worker_tests
+        run: npm test
         working-directory: autonomous-runtime/cloudflare-worker
       - name: Check Cloudflare module bundles
+        id: bundles
         env:
           WRANGLER_SEND_METRICS: "false"
         run: |
@@ -37,3 +41,22 @@ jobs:
               --dry-run --name okamoto-preflight --compatibility-date 2026-12-02 \
               --outdir "$RUNNER_TEMP/okamoto-bundles/${entry%%/*}"
           done
+      - name: Publish hosted validation results
+        if: ${{ always() }}
+        env:
+          TESTED_SHA: ${{ github.sha }}
+          PYTHON_RESULT: ${{ steps.python_tests.outcome }}
+          MCP_RESULT: ${{ steps.mcp_tests.outcome }}
+          WORKER_RESULT: ${{ steps.worker_tests.outcome }}
+          BUNDLE_RESULT: ${{ steps.bundles.outcome }}
+        run: |
+          {
+            printf '### Okamoto Runtime validation\n\n'
+            printf 'Tested commit `%s`\n\n' "$TESTED_SHA"
+            printf '| Check | Outcome |\n| --- | --- |\n'
+            printf '| Python Runtime, Courier and Revenue | %s |\n' "${PYTHON_RESULT:-skipped}"
+            printf '| MCP contract | %s |\n' "${MCP_RESULT:-skipped}"
+            printf '| Worker and specialist routing | %s |\n' "${WORKER_RESULT:-skipped}"
+            printf '| Wrangler bundle dry-run | %s |\n' "${BUNDLE_RESULT:-skipped}"
+            printf '\nResults cover tests and local bundles on this hosted runner. Hosted MCP availability and live mission outcomes require staging evidence.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
