@@ -30,27 +30,9 @@ The Cloudflare runtime and separate Vortex policy adapter code and D1 migration 
 
 ### Deploy through GitHub Actions
 
-The repository has a manual workflow at `.github/workflows/okamoto-runtime-deploy.yml`. It runs both test suites before applying the D1 migration and deploying. It does not run on every push.
+The manual `deploy-okamoto-runtime` workflow validates Python and Worker tests before deploying the existing production runtime. The production environment keeps its approval rules. Configure its scoped `CLOUDFLARE_API_TOKEN`, `RUNTIME_WEBHOOK_SECRET`, and `RUNTIME_ADMIN_TOKEN` as environment secrets and `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_DATABASE_ID` as variables. Use the same webhook and admin values already configured on the Worker. The workflow does not rotate Worker secrets or apply database migrations.
 
-To keep the deployment token least-privileged, first create an empty Worker named `okamoto-autonomous-runtime` and a D1 database named `okamoto-runtime` in the Cloudflare dashboard while confirming the account is on the Free plan. Creating a new Worker with an API token requires broad Workers Admin access; pre-creating it lets the pipeline use Worker-scoped Editor access instead. The workflow needs no R2 access.
-
-Add these GitHub Actions repository variables:
-
-- `CLOUDFLARE_ACCOUNT_ID`
-- `CLOUDFLARE_D1_DATABASE_ID`
-- `VORTEX_BASE_URL` — used by the runtime Worker for the separate authorizer URL; the deployment script configures it automatically.
-
-Add these repository secrets:
-
-- `CLOUDFLARE_API_TOKEN` — scoped to Editor for this Worker and D1 Edit for this database.
-- `RUNTIME_WEBHOOK_SECRET` — a newly generated random secret.
-- `RUNTIME_ADMIN_TOKEN` — a separate newly generated random secret.
-- `GEMINI_API_KEY` — from Google AI Studio.
-- `VORTEX_API_KEY` — the deployment script generates a fresh scoped client credential and stores it directly as a Worker secret; do not add it to the repository.
-
-Then run **Actions → deploy-okamoto-runtime → Run workflow**. The workflow applies the checked-in D1 migration, deploys the Worker, and uploads configured secrets. Keep all secret values in GitHub's secret manager; do not place them in issues, commits, logs, or chat.
-
-The account ID is shown in Cloudflare's account overview. The existing D1 ID is in the local `wrangler.toml`. The deployed marketing site `vortexdfs.com` is not the authorization API. No live Vortex authorization decision has been tested yet.
+The publisher records the single active version before deploying. It checks the candidate is active, exercises signed ingress, Gemini, Vortex authorization and audit, and restores the recorded version if that test fails while the candidate is still active. It reports a failed release even when rollback succeeds. Keep production deploys serialized across tools. A version rollback does not undo changes in D1. This workflow needs to be present on the default branch before it can be started with `workflow_dispatch`.
 
 ## Run locally
 
