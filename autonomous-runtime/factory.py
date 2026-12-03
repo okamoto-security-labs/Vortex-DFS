@@ -151,9 +151,9 @@ def isolated(source, command, seconds, directory="/src"):
 def codex_smoke(location, executable, seconds):
     # The fixed exercise sends no repository content, mission input or secrets.
     result = subprocess.run([
-        executable, "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+        executable, "--ask-for-approval", "never", "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules",
         "--disable", "hooks", "--disable", "shell_tool", "--disable", "unified_exec",
-        "--disable", "enable_mcp_apps", "--sandbox", "read-only", "--ask-for-approval", "never",
+        "--disable", "enable_mcp_apps", "--sandbox", "read-only",
         "--cd", str(location), "--json",
         "This is a synthetic health check. Do not use tools. What is 17 multiplied by 19? "
         "Reply with only the integer.",
