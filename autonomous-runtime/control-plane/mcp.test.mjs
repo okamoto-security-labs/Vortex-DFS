@@ -93,9 +93,9 @@ test("gateway requires an authorized identity and audited approval; executor use
     db.prepare("INSERT INTO control_plane_approval VALUES (?, ?, ?, ?)").run(args.approval_id, "operator", args.commit, 20);
     const d1 = { prepare: sql => ({ bind: (...values) => ({ first: () => db.prepare(sql).get(...values) }) }) };
     let audited = false;
-    const gateway = privateGateway({ db: d1, clock: () => 10,
+    const gateway = privateGateway({ db: d1, clock: () => 10, tenantId: "fixture-tenant",
       verifyIdentity: async request => request.headers.get("Authorization") === "mcp-identity"
-        ? { subject: "operator", scopes: ["missions:dispatch", "missions:read"] } : null,
+        ? { subject: "operator", tenant_id: "fixture-tenant", scopes: ["missions:dispatch", "missions:read"] } : null,
       authorizeAndAudit: async () => audited });
     const deliver = executorDelivery({ db: d1, clock: () => 11, approvedCommit: args.commit,
       verifyExecutor: async request => request.headers.get("Authorization") === "executor-identity",
@@ -120,4 +120,34 @@ test("gateway requires an authorized identity and audited approval; executor use
   } finally {
     db.close();
   }
+});
+
+test("Vortex canary audit binds scope, tenant, commit and approval and fails closed on audit error", async () => {
+  const { default: authorizer } = await import("../vortex-authorizer/src/index.js");
+  const { vortexDispatchAudit } = await import("./gateway.mjs");
+  const key = "synthetic-audit-service-key-not-a-credential";
+  const expires = Math.floor(Date.now() / 1000) + 60;
+  const grant = { id: args.approval_id, expires };
+  const actor = { subject: "fixture", tenant_id: "tenant-a" };
+  const auditRows = [];
+  let fail = false;
+  const env = {
+    CONTROL_PLANE_APPROVED_COMMIT: args.commit,
+    VORTEX_API_CLIENTS_JSON: JSON.stringify([{ api_key: key, principal_id: "gateway",
+      tenant_id: "tenant-a", scopes: ["control-plane:codex-smoke:audit"] }]),
+    DB: { prepare: () => ({ bind: (...fields) => ({ run: async () => {
+      if (fail) throw new Error("D1 unavailable");
+      auditRows.push(fields);
+    } }) }) },
+  };
+  const authorize = vortexDispatchAudit({
+    apiKey: key, binding: { fetch: request => authorizer.fetch(request, env) },
+  });
+  assert.equal(await authorize(actor, "codex_dispatch", args, grant), true);
+  assert.equal(auditRows[0][8], "control-plane.codex-smoke");
+  assert.equal(await authorize({ ...actor, tenant_id: "tenant-b" }, "codex_dispatch", args, grant), false);
+  assert.equal(await authorize(actor, "codex_dispatch", { ...args, commit: "d".repeat(40) }, grant), false);
+  assert.equal(await authorize(actor, "services_get", args, grant), false);
+  fail = true;
+  assert.equal(await authorize(actor, "codex_dispatch", args, grant), false);
 });

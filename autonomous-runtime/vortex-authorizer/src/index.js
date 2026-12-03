@@ -1,5 +1,7 @@
 import { evaluateAgentTool, POLICY, validRequestShape } from "./logic.js";
 
+import { CONTROL_POLICY, approvalFingerprint, checkControlPlaneApproval } from "./control-plane.js";
+
 const encoder = new TextEncoder();
 const MAX_BODY_BYTES = 4_000;
 const MAX_CLIENTS_JSON_BYTES = 5_000;
@@ -66,17 +68,45 @@ async function readBody(request) {
   try { return { value: JSON.parse(raw) }; } catch { return { error: json({ error: "invalid request" }, 400) }; }
 }
 
-async function persistDecision(db, record) {
+async function persistDecision(db, record, policy = POLICY) {
   await db.prepare(`INSERT INTO vortex_authorization_audit
     (event_id,request_id,trace_id,tenant_id,principal_id,operation,outcome,reason_code,policy_id,policy_version,
      payload_size,payload_integrity,telemetry_fresh,behavior_consistent,approval_context_complete,decided_at_ms)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(
       record.event_id, record.request_id, record.trace_id, record.tenant_id, record.principal_id,
-      record.operation, record.outcome, record.reason_code, POLICY.id, POLICY.version,
+      record.operation, record.outcome, record.reason_code, policy.id, policy.version,
       record.payload_size, Number(record.payload_integrity), Number(record.telemetry_fresh),
       Number(record.behavior_consistent), Number(record.approval_context_complete), record.decided_at_ms,
     ).run();
+}
+
+async function auditControlPlane(request, env, principal) {
+  const parsed = await readBody(request);
+  if (parsed.error) return parsed.error;
+  const input = parsed.value;
+  const decision = checkControlPlaneApproval(input, principal, env.CONTROL_PLANE_APPROVED_COMMIT,
+    Math.floor(Date.now() / 1000));
+  if (decision.status === 400) return json({ error: "invalid approval context" }, 400);
+  const digest = await approvalFingerprint(input);
+  const traceId = crypto.randomUUID();
+  try {
+    await persistDecision(env.DB, {
+      event_id: crypto.randomUUID(), request_id: digest, trace_id: traceId,
+      tenant_id: principal.tenant_id, principal_id: principal.principal_id,
+      operation: CONTROL_POLICY.operation, outcome: decision.permitted ? "AUDIT" : "REJECT",
+      reason_code: decision.reason_code, payload_size: encoder.encode(JSON.stringify(input)).length,
+      payload_integrity: true, telemetry_fresh: input.expires > Math.floor(Date.now() / 1000),
+      behavior_consistent: true, approval_context_complete: decision.permitted, decided_at_ms: Date.now(),
+    }, CONTROL_POLICY);
+  } catch {
+    return json({ error: "runtime audit persistence unavailable" }, 503);
+  }
+  return json({
+    outcome: decision.permitted ? "AUDIT" : "REJECT", reason_code: decision.reason_code,
+    policy_id: CONTROL_POLICY.id, policy_version: CONTROL_POLICY.version, trace_id: traceId,
+    approval_sha256: digest,
+  }, decision.status);
 }
 
 export default {
@@ -91,10 +121,14 @@ export default {
       }
     }
 
-    if (request.method !== "POST" || url.pathname !== "/v1/evaluate") return json({ error: "not found" }, 404);
+    const control = url.pathname === "/v1/control-plane/codex-smoke";
+    if (request.method !== "POST" || (!control && url.pathname !== "/v1/evaluate")) {
+      return json({ error: "not found" }, 404);
+    }
 
     const auth = authenticate(request, env);
     if (auth.error) return auth.error;
+    if (control) return auditControlPlane(request, env, auth.principal);
     const parsed = await readBody(request);
     if (parsed.error) return parsed.error;
     const input = parsed.value;

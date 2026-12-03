@@ -1,3 +1,4 @@
+import { CONTROL_POLICY, approvalFingerprint } from "../vortex-authorizer/src/control-plane.js";
 import { readBody } from "./mcp.mjs";
 import { dispatchWithOutbox } from "./outbox.mjs";
 
@@ -23,14 +24,15 @@ async function signature(secret, timestamp, missionId, body) {
   return "sha256=" + Array.from(new Uint8Array(mac), n => n.toString(16).padStart(2, "0")).join("");
 }
 
-export function privateGateway({ db, verifyIdentity, authorizeAndAudit, readOperations = {}, clock = now }) {
+export function privateGateway({ db, verifyIdentity, authorizeAndAudit, tenantId, readOperations = {}, clock = now }) {
   const dispatch = dispatchWithOutbox(db, clock);
   return async request => {
     const path = new URL(request.url).pathname;
     if (request.method !== "POST") return reply({ error: "method denied" }, 405);
     try {
       const actor = await verifyIdentity(request);
-      if (!actor || typeof actor.subject !== "string" || !Array.isArray(actor.scopes)) {
+      if (!actor || typeof actor.subject !== "string" || !Array.isArray(actor.scopes)
+          || typeof tenantId !== "string" || !tenantId || actor.tenant_id !== tenantId) {
         return reply({ error: "authentication required" }, 401);
       }
       const configured = Object.keys(readOperations).filter(name => Object.hasOwn(scopeByTool, name) && name !== "codex_dispatch");
@@ -50,7 +52,7 @@ export function privateGateway({ db, verifyIdentity, authorizeAndAudit, readOper
         const { approval_id, commit, request_id } = args;
         if (Object.keys(args).length !== 3 || !matches(approval_id, id) ||
             !matches(commit, sha) || !matches(request_id, id)) return reply({ error: "invalid dispatch" }, 400);
-        grant = await db.prepare(`SELECT id FROM control_plane_approval
+        grant = await db.prepare(`SELECT id, expires FROM control_plane_approval
           WHERE id=? AND actor=? AND commit_sha=? AND expires>?`)
           .bind(approval_id, actor.subject, commit, clock()).first();
         if (!grant) return reply({ error: "approval denied" }, 403);
@@ -118,5 +120,26 @@ export function executorDelivery({ db, verifyExecutor, signingKey, approvedCommi
       return receipt?.status === status ? reply({ accepted: true }) : reply({ error: "receipt unavailable" }, 409);
     }
     return reply({ error: "route denied" }, 404);
+  };
+}
+
+// Dedicated Vortex authorizer binding. Dispatch requires the policy-specific
+// audit response for the same bounded approval, rather than a generic ALLOW.
+export function vortexDispatchAudit({ binding, apiKey }) {
+  return async (actor, name, args, grant) => {
+    if (name !== "codex_dispatch" || !grant || !binding ||
+        typeof apiKey !== "string" || apiKey.length < 32) return false;
+    const approval = { actor: actor.subject, tenant_id: actor.tenant_id, approval_id: grant.id,
+      commit_sha: args.commit, expires: grant.expires, request_id: args.request_id };
+    const expected = await approvalFingerprint(approval);
+    const response = await binding.fetch(new Request("https://vortex-authorizer.internal/v1/control-plane/codex-smoke", {
+      method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify(approval),
+    }));
+    if (!response.ok) return false;
+    const decision = await response.json();
+    return decision.outcome === "AUDIT" && decision.reason_code === "AUDIT_REQUIRED" &&
+      decision.policy_id === CONTROL_POLICY.id && decision.policy_version === CONTROL_POLICY.version &&
+      decision.approval_sha256 === expected && typeof decision.trace_id === "string" && decision.trace_id.length > 0;
   };
 }
