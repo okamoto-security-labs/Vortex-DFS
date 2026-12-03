@@ -135,11 +135,22 @@ async function providerPlan(env, task) {
   try { return JSON.parse(content); } catch { throw new ProviderFailure("provider_invalid_plan_json", true); }
 }
 
+async function recoverExpiredJobs(db, now) {
+  await db.batch([
+    db.prepare(`INSERT INTO audit(job,decision,detail,ts)
+      SELECT id, 'AUDIT', CASE WHEN attempts>=? THEN 'lease_expired:failed' ELSE 'lease_expired:requeued' END, ?
+      FROM jobs WHERE status='running' AND lease_until<=?`).bind(MAX_ATTEMPTS, now, now),
+    db.prepare(`UPDATE jobs SET
+      status=CASE WHEN attempts>=? THEN 'failed' ELSE 'queued' END,
+      result=CASE WHEN attempts>=? THEN '{"reason":"lease_expired_attempt_limit"}' ELSE NULL END,
+      lease=NULL, lease_until=NULL, updated_at=?
+      WHERE status='running' AND lease_until<=?`).bind(MAX_ATTEMPTS, MAX_ATTEMPTS, now, now),
+  ]);
+}
+
 async function processOne(env) {
   if (!env.LLM_BASE_URL || !env.LLM_MODEL || !env.LLM_API_KEY) return "provider_unconfigured";
   const now = Date.now() / 1000;
-  await env.DB.prepare("UPDATE jobs SET status=CASE WHEN attempts>=? THEN 'failed' ELSE 'queued' END,lease=NULL,lease_until=NULL,updated_at=? WHERE status='running' AND lease_until<=?")
-    .bind(MAX_ATTEMPTS, now, now).run();
   const lease = crypto.randomUUID();
   const claimed = await env.DB.prepare(`UPDATE jobs SET status='running',lease=?,lease_until=?,attempts=attempts+1,updated_at=?
     WHERE id=(SELECT id FROM jobs WHERE status='queued' ORDER BY CASE agent WHEN 'security' THEN 0 WHEN 'revenue' THEN 1 ELSE 2 END,created_at LIMIT 1)
@@ -196,9 +207,13 @@ async function processOne(env) {
     }
   }
   const packed = JSON.stringify(result);
-  await env.DB.prepare("UPDATE jobs SET status=?,result=?,lease=NULL,lease_until=NULL,updated_at=? WHERE id=? AND lease=? AND status='running'")
-    .bind(status, packed.slice(0, MAX_RESPONSE), Date.now() / 1000, job.id, lease).run();
-  await audit(env.DB, job.id, decision, status);
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO audit(job,decision,detail,ts)
+      SELECT id, ?, ?, ? FROM jobs WHERE id=? AND lease=? AND status='running'`)
+      .bind(decision, status, finishedAt, job.id, lease),
+    env.DB.prepare("UPDATE jobs SET status=?,result=?,lease=NULL,lease_until=NULL,updated_at=? WHERE id=? AND lease=? AND status='running'")
+      .bind(status, packed.slice(0, MAX_RESPONSE), finishedAt, job.id, lease),
+  ]);
   return status;
 }
 
@@ -299,6 +314,7 @@ export default {
           console.warn("GitHub CI poll failed", error instanceof Error ? error.name : "unknown");
         }
       }
+      await recoverExpiredJobs(env.DB, Date.now() / 1000);
       for (let i = 0; i < 5; i++) { const state = await processOne(env); if (state === "idle" || state === "provider_unconfigured") break; }
     })());
   },
