@@ -25,5 +25,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - run: node --experimental-sqlite --test control-plane/mcp.test.mjs
       - run: npm test
         working-directory: autonomous-runtime/cloudflare-worker
