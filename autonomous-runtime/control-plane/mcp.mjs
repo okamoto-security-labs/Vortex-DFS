@@ -96,7 +96,7 @@ export async function readBody(request) {
   }
 }
 
-export function controlPlane({ authenticate, allowedOrigins = [], authorizeAndAudit, operations }) {
+export function controlPlane({ authenticate, allowedOrigins = [], authorizeAndAudit, operations, resourceMetadata }) {
   return async (request) => {
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const origin = request.headers.get("Origin");
@@ -104,7 +104,8 @@ export function controlPlane({ authenticate, allowedOrigins = [], authorizeAndAu
     let actor;
     try { actor = await authenticate(request); } catch { return json({ error: "authentication unavailable" }, 503); }
     if (!actor || typeof actor.subject !== "string" || !Array.isArray(actor.scopes)) {
-      return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+      return new Response(null, { status: 401, headers: { "WWW-Authenticate": resourceMetadata
+        ? `Bearer resource_metadata="${resourceMetadata}"` : "Bearer" } });
     }
     let message;
     try { message = await readBody(request); } catch {
@@ -129,7 +130,12 @@ export function controlPlane({ authenticate, allowedOrigins = [], authorizeAndAu
     if (message.method === "tools/list") {
       return reply({ tools: Object.entries(specifications)
         .filter(([name, [scope]]) => actor.scopes.includes(scope) && typeof operations[name] === "function")
-        .map(([name, [, description, inputSchema]]) => ({ name, description, inputSchema })) });
+        .map(([name, [scope, description, inputSchema]]) => {
+          const tool = { name, description, inputSchema };
+          if (!resourceMetadata) return tool;
+          const securitySchemes = [{ type: "oauth2", scopes: [scope] }];
+          return { ...tool, securitySchemes, _meta: { securitySchemes } };
+        }) });
     }
     if (message.method !== "tools/call") return error(-32601, "Method not found");
     const name = message.params?.name;

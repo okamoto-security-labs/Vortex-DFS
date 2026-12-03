@@ -151,3 +151,23 @@ test("Vortex canary audit binds scope, tenant, commit and approval and fails clo
   fail = true;
   assert.equal(await authorize(actor, "codex_dispatch", args, grant), false);
 });
+
+test("mount publishes OAuth discovery on the fixed HTTPS staging origin", async () => {
+  const { mountControlPlane } = await import("./mount.mjs");
+  const worker = mountControlPlane({ fetch: () => new Response("legacy") });
+  const origin = "https://staging.example.test";
+  const issuer = "https://identity.example.test";
+  const route = "/control-plane/mcp";
+  const discovery = "/.well-known/oauth-protected-resource" + route;
+  const env = { CONTROL_PLANE_OAUTH_RESOURCE: origin + route, CONTROL_PLANE_OAUTH_ISSUER: issuer,
+    CONTROL_PLANE_GATEWAY: { fetch: async () => Response.json({ subject: "test", scopes: ["services:read"] }) } };
+  assert.equal(await (await worker.fetch(new Request(origin + "/mcp"), {})).text(), "legacy");
+  assert.equal((await worker.fetch(new Request(origin + discovery), {})).status, 503);
+  assert.equal((await worker.fetch(new Request("https://wrong.example.test" + discovery), env)).status, 503);
+  const metadata = await (await worker.fetch(new Request(origin + discovery), env)).json();
+  assert.deepEqual(metadata.authorization_servers, [issuer]);
+  assert.equal(metadata.resource, origin + route);
+  const response = await worker.fetch(new Request(origin + route, { method: "POST", body: "{}" }), env);
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("www-authenticate"), `Bearer resource_metadata="${origin + discovery}"`);
+});

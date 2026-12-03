@@ -43,3 +43,22 @@ Os testes de contrato locais exercitam autenticação separada, recusa antes de 
 O Control Plane autentica a identidade MCP pelo verificador configurado no gateway e a entrega por identidade de transporte separada mais HMAC-SHA256 na fila Factory. O assinador LWE experimental não participa dessas decisões. Seus consumidores no backend são os endpoints PQC legados, o benchmark e a persistência de chaves legadas. A correção de verificação mantém a serialização e a geração existentes e restringe resíduos aos valores produzidos pelo gerador de chaves. O algoritmo experimental continua impróprio para identidade de produção.
 
 O courier usa `courier_pending_receipts` no mesmo SQLite da Factory. A aceitação do envelope e o registro do destino do recibo são atômicos. Se uma missão já começou e a janela de entrega remota expirar, o resultado terminal ainda pode ser devolvido após reinício do courier. O gateway aceita repetir o mesmo recibo confirmado sem permitir mudança de um resultado terminal. A unidade `okamoto-factory-courier.service` só deve ser habilitada quando houver uma identidade e um endpoint de staging validados.
+
+## Campos de ativação
+
+O Worker candidato exige `CONTROL_PLANE_OAUTH_RESOURCE` com a URL HTTPS exata de staging terminada em `/control-plane/mcp`, `CONTROL_PLANE_OAUTH_ISSUER` com o emissor existente, e `CONTROL_PLANE_GATEWAY` como binding privado. A descoberta está em `/.well-known/oauth-protected-resource/control-plane/mcp`. O gateway deve validar emissor, audiência igual ao recurso, expiração, tenant e escopos. Habilite Authorization Code com PKCE S256. Use CIMD se o provedor aprovado suportar, ou registre um cliente OAuth dedicado segundo sua política. Use o redirect URI exato exibido no cadastro do ChatGPT. Não use a identidade do courier como identidade do ChatGPT.
+
+Em [ChatGPT Plugins](https://chatgpt.com/plugins), escolha **Add custom MCP server**, informe a URL HTTPS validada de staging e escolha OAuth. Primeiro conceda somente `missions:read` e os escopos de leitura ligados a fontes efetivamente validadas. Para o canário, conceda `missions:dispatch` ao operador de staging e crie uma aprovação de uso único vinculada a sujeito, tenant, SHA e expiração. Verifique OAuth, listagem por escopo, despacho e retorno do mesmo ID com `codex_verified`. Consulte a [referência de autenticação do ChatGPT](https://developers.openai.com/plugins/build/auth).
+
+Provisione no gestor autorizado do host `FACTORY_DELIVERY_URL`, `FACTORY_DELIVERY_TOKEN` e `FACTORY_DELIVERY_SIGNING_KEY`. O URL termina em `/control-plane/executor`. Transporte e HMAC usam valores distintos e exclusivos do ambiente. O cliente Vortex usa somente `control-plane:codex-smoke:audit` e fica vinculado ao tenant e ao SHA de staging. Preserve o cliente legado e as rotas atuais. Confirme os Workers de staging e que o binding do D1 `vortex-staging` pertence a esta integração antes da aplicação das migrações.
+
+## Oferta Stripe preparada para aprovação
+
+A leitura do catálogo live não retornou produto correspondente ao Sprint nem preço unitário USD de `49900`. A inspeção das 15 Payment Links, incluindo seus itens, também não registrou correspondência. Isso descreve o catálogo consultado. Pagamentos e conversões da oferta continuam sem aferição.
+
+Rascunho de ativação para o catálogo existente, sem criação em live:
+
+- Produto `AI Agent Security Sprint`.
+- Preço avulso em USD com `unit_amount=49900`.
+- Payment Link dedicado à oferta aprovada, com ID de produto e preço associados ao CRM de Sales. Ative somente após aprovação do escopo, termos e identidade comercial. Antes de publicar, reconfirme por nome, preço e referência comercial para evitar duplicata.
+- Para conciliar, obtenha da fonte autorizada de Sales a mesma coorte e janela do agregado de Stripe. Identifique apenas pagamentos da oferta pelo ID final, exclua sessões de teste e use conversões pagas confirmadas. Registre somente agregados no Runtime. A evidência de um item de catálogo ou de um link de pagamento não reflete uma venda.

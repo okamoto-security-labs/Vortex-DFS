@@ -1,6 +1,18 @@
 import { controlPlane } from "./mcp.mjs";
 
 const route = "/control-plane/mcp";
+const discovery = "/.well-known/oauth-protected-resource" + route;
+
+function publicHttps(value) {
+  if (typeof value !== "string" || /[\s"\\]/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash
+      ? url : null;
+  } catch {
+    return null;
+  }
+}
 const tools = ["services_get", "missions_get", "codex_dispatch", "workers_get",
   "builds_diagnose", "staging_validate", "revenue_get"];
 
@@ -19,11 +31,23 @@ export function mountControlPlane(legacy) {
   return {
     ...legacy,
     async fetch(request, env, context) {
-      if (new URL(request.url).pathname !== route) return legacy.fetch(request, env, context);
+      const url = new URL(request.url);
+      if (url.pathname !== route && url.pathname !== discovery) return legacy.fetch(request, env, context);
       const binding = env.CONTROL_PLANE_GATEWAY;
-      if (!binding || typeof binding.fetch !== "function") return new Response(null, { status: 503 });
+      const resource = publicHttps(env.CONTROL_PLANE_OAUTH_RESOURCE);
+      const issuer = publicHttps(env.CONTROL_PLANE_OAUTH_ISSUER);
+      if (!binding || typeof binding.fetch !== "function" || !issuer ||
+          !resource || resource.origin !== url.origin || resource.pathname !== route) {
+        return new Response(null, { status: 503 });
+      }
+      if (url.pathname === discovery) {
+        if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+        return Response.json({ resource: resource.href, authorization_servers: [env.CONTROL_PLANE_OAUTH_ISSUER],
+          bearer_methods_supported: ["header"] }, { headers: { "Cache-Control": "no-store" } });
+      }
       const authorization = request.headers.get("Authorization");
       const handler = controlPlane({
+        resourceMetadata: resource.origin + discovery,
         authenticate: async () => authorization && /^Bearer [^\s]+$/.test(authorization)
           ? gateway(binding, "authenticate", {}, authorization) : null,
         authorizeAndAudit: async (_actor, name, args) =>
