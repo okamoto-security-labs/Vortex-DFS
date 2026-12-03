@@ -44,10 +44,12 @@ def status_comment(body):
         raise ValueError("GitHub identity unavailable")
     # Rediscover from GitHub on every update so a process restart or an
     # ambiguous POST response never relies on a local comment ID.
-    pages = api(ISSUE + "/comments?per_page=100", "--paginate", "--slurp")
-    matches = [item["id"] for page in pages for item in page
-               if item.get("user", {}).get("id") == identity
-               and item.get("body", "").splitlines()[:1] == [MARKER]]
+    selector = (f".[] | select(.user.id == {identity}) | "
+                f"select((.body | split(\"\\n\")[0]) == {json.dumps(MARKER)}) | .id")
+    matches = command("gh", "api", ISSUE + "/comments?per_page=100",
+                      "--paginate", "--jq", selector).splitlines()
+    if any(not re.fullmatch(r"[0-9]+", value) for value in matches):
+        raise ValueError("invalid comment identifier")
     if len(matches) > 1:
         raise ValueError("multiple telemetry comments")
     path = (f"repos/{REPOSITORY}/issues/comments/{matches[0]}" if matches
@@ -55,7 +57,7 @@ def status_comment(body):
     result = api(path, "--method", "PATCH" if matches else "POST", "--input", "-",
                  body={"body": body})
     if (type(result.get("id")) is not int or result.get("body") != body
-            or (matches and result["id"] != matches[0])):
+            or (matches and str(result["id"]) != matches[0])):
         raise ValueError("unexpected GitHub write response")
     print(f"Heartbeat updated in issue #67, comment {result['id']}", flush=True)
 

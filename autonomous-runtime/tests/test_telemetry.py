@@ -10,11 +10,11 @@ import telemetry
 class TelemetryTest(unittest.TestCase):
     def test_restart_discovers_owned_comment_and_updates_it(self):
         body = telemetry.MARKER + "\nheartbeat"
-        pages = [[{"id": 11, "body": body, "user": {"id": 20}},
-                  {"id": 33, "body": body, "user": {"id": 10}}]]
-        with patch.object(telemetry, "api", side_effect=[
-                {"id": 10}, pages, {"id": 33, "body": body}]) as api:
+        with (patch.object(telemetry, "api", side_effect=[
+                {"id": 10}, {"id": 33, "body": body}]) as api,
+              patch.object(telemetry, "command", return_value="33") as command):
             telemetry.status_comment(body)
+        self.assertIn("select(.user.id == 10)", command.call_args.args[-1])
         api.assert_called_with(f"repos/{telemetry.REPOSITORY}/issues/comments/33",
                                "--method", "PATCH", "--input", "-", body={"body": body})
 
