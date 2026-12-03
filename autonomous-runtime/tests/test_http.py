@@ -57,5 +57,29 @@ class HttpIngressTests(unittest.TestCase):
         self.assertEqual(err.exception.code, 401)
         self.assertEqual(self.runtime.report()["jobs"], [])
 
+    def test_audited_vortex_permit_returns_http_success(self):
+        self.runtime.authorizer = lambda context: {
+            "outcome": "AUDIT", "reason_code": "AUDIT_REQUIRED",
+            "policy_id": "runtime.agent_tool_execution", "policy_version": "0.1.0",
+            "trace_id": "trace-http-test",
+        }
+        self.runtime.submit("revenue.prospect", {"company": "Example", "need": "agent runtime security"},
+                            "tool-event", verified_event_timestamp=int(time.time()))
+        self.runtime.step()
+        os.environ["RUNTIME_ADMIN_TOKEN"] = "test-admin-token"
+        request = urllib.request.Request(self.url + "/v1/tools/execute", data=json.dumps({
+            "event_id": "tool-event", "approval_context_complete": True,
+        }).encode(), method="POST", headers={
+            "Content-Type": "application/json", "Authorization": "Bearer test-admin-token",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=3) as response:
+                body = json.loads(response.read())
+                self.assertEqual(response.status, 200)
+                self.assertTrue(body["executed"])
+                self.assertEqual(body["authorization"]["outcome"], "AUDIT")
+        finally:
+            os.environ.pop("RUNTIME_ADMIN_TOKEN", None)
+
 
 if __name__ == "__main__": unittest.main()

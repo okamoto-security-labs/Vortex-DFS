@@ -70,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(403, {"error": str(exc)}); return
             except (ValueError, TypeError, json.JSONDecodeError):
                 self.reply(400, {"error": "invalid tool request"}); return
-            status = 200 if result.get("authorization", {}).get("outcome") == "ALLOW" else 403
+            status = 200 if result.get("executed") is True else 403
             self.reply(status, result); return
         if path == "/v1/handoffs":
             if not self.authorized_admin(): self.reply(401, {"error": "unauthorized"}); return

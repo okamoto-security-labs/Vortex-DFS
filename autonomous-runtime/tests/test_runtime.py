@@ -5,6 +5,7 @@ import time
 import unittest
 
 from runtime_core import Runtime, evidence_for
+from unittest.mock import patch
 from signing import sign_event, verify_event
 from vortex import VortexAuthorizer
 
@@ -67,17 +68,60 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "REJECT")
         self.assertIn("not configured", result["reason"])
 
-    def test_read_tool_requires_recent_verified_event_approval_and_vortex_allow(self):
+    def test_read_tool_accepts_policy_matched_audited_vortex_permit(self):
         contexts = []
-        self.runtime.authorizer = lambda context: (contexts.append(context) or {"outcome": "ALLOW", "trace_id": "trace-test"})
+        self.runtime.authorizer = lambda context: (contexts.append(context) or {
+            "outcome": "AUDIT", "reason_code": "AUDIT_REQUIRED",
+            "policy_id": "runtime.agent_tool_execution", "policy_version": "0.1.0", "trace_id": "trace-test"
+        })
         self.runtime.submit("revenue.prospect", {"company": "Example", "need": "agent runtime security"},
                             "evt", verified_event_timestamp=int(time.time()))
         self.runtime.step()
         result = self.runtime.execute_read_tool("evt", approval_context_complete=True)
         self.assertTrue(result["executed"])
+        self.assertEqual(result["authorization"]["outcome"], "AUDIT")
         self.assertEqual(result["authorization"]["trace_id"], "trace-test")
         self.assertTrue(contexts[0]["evidence"]["payload_integrity_verified"])
         self.assertTrue(contexts[0]["evidence"]["approval_context_complete"])
+
+    def test_tool_rejects_unmatched_audited_vortex_decision(self):
+        self.runtime.authorizer = lambda context: {
+            "outcome": "AUDIT", "reason_code": "AUDIT_REQUIRED",
+            "policy_id": "other.policy", "policy_version": "0.1.0",
+        }
+        self.runtime.submit("revenue.prospect", {"company": "Example", "need": "agent runtime security"},
+                            "evt", verified_event_timestamp=int(time.time()))
+        self.runtime.step()
+        result = self.runtime.execute_read_tool("evt", approval_context_complete=True)
+        self.assertFalse(result["executed"])
+        self.assertEqual(result["authorization"]["outcome"], "REJECT")
+
+    def test_vortex_http_client_accepts_only_audited_policy_permits(self):
+        decision = {"outcome": "AUDIT", "reason_code": "AUDIT_REQUIRED",
+                    "policy_id": "runtime.agent_tool_execution", "policy_version": "0.1.0", "trace_id": "trace"}
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(decision).encode()
+        class Opener:
+            def open(self, request, timeout): return Response()
+        auth = VortexAuthorizer("https://vortex.example", "x" * 32)
+        with patch("vortex.urllib.request.build_opener", return_value=Opener()):
+            allowed = auth({"payload_size": 42, "evidence": {"approval_context_complete": True}})
+        self.assertEqual(allowed["outcome"], "AUDIT")
+        self.assertTrue(allowed["permitted"])
+        self.assertEqual(allowed["policy_id"], "runtime.agent_tool_execution")
+
+        invalid = {**decision, "reason_code": "AUDIT_ONLY"}
+        class InvalidOpener:
+            def open(self, request, timeout):
+                class InvalidResponse(Response):
+                    def read(self, limit): return json.dumps(invalid).encode()
+                return InvalidResponse()
+        with patch("vortex.urllib.request.build_opener", return_value=InvalidOpener()):
+            denied = auth({"payload_size": 42, "evidence": {"approval_context_complete": True}})
+        self.assertEqual(denied["outcome"], "REJECT")
 
     def test_tool_does_not_execute_on_vortex_rejection(self):
         self.runtime.authorizer = lambda context: {"outcome": "REJECT", "reason": "policy denied"}

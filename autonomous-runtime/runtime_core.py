@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from vortex import vortex_permits_decision
+
 AGENTS = {
     "revenue": {
         "role": "Qualify leads, analyze the sales funnel, and prepare concise outreach drafts aimed at the first paid Vortex DFS sprint.",
@@ -298,7 +300,7 @@ class Runtime:
         if self.authorizer is None:
             return {"outcome": "REJECT", "reason": "Vortex authorization not configured"}
         decision = self.authorizer(context)
-        if not isinstance(decision, dict) or decision.get("outcome") != "ALLOW":
+        if not vortex_permits_decision(decision):
             return {"outcome": "REJECT", "reason": "Vortex authorization denied or unavailable"}
         return decision
 
@@ -325,7 +327,7 @@ class Runtime:
         decision = self.authorize_tool(context)
         with self.connect() as db:
             self.audit(db, event_id, decision.get("outcome", "REJECT"), "read_tool:" + TOOL_BY_EVENT[row["kind"]])
-        if decision.get("outcome") != "ALLOW":
+        if not vortex_permits_decision(decision):
             return {"authorization": decision, "executed": False}
         result = evidence_for(row["agent"], payload, row["kind"])
         return {"authorization": decision, "executed": True, "agent": row["agent"], "result": result}

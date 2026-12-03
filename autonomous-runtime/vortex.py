@@ -8,6 +8,20 @@ import urllib.parse
 import urllib.request
 
 
+VORTEX_POLICY_ID = "runtime.agent_tool_execution"
+VORTEX_POLICY_VERSION = "0.1.0"
+
+
+def vortex_permits_decision(decision: dict) -> bool:
+    if not isinstance(decision, dict):
+        return False
+    if decision.get("policy_id") != VORTEX_POLICY_ID or decision.get("policy_version") != VORTEX_POLICY_VERSION:
+        return False
+    return decision.get("outcome") == "ALLOW" or (
+        decision.get("outcome") == "AUDIT" and decision.get("reason_code") == "AUDIT_REQUIRED"
+    )
+
+
 class VortexAuthorizer:
     def __init__(self, base_url: str | None = None, api_key: str | None = None):
         self.base_url = (base_url if base_url is not None else os.getenv("VORTEX_BASE_URL", "")).rstrip("/")
@@ -48,8 +62,9 @@ class VortexAuthorizer:
                 result = json.loads(response.read(8_192))
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             return {"outcome": "REJECT", "reason": "Vortex unavailable or response invalid"}
-        if not isinstance(result, dict) or result.get("outcome") != "ALLOW":
-            return {"outcome": "REJECT", "reason": "Vortex denied or did not explicitly allow"}
-        return {"outcome": "ALLOW", "policy_id": result.get("policy_id"),
-                "policy_version": result.get("policy_version"), "trace_id": result.get("trace_id")}
+        if not vortex_permits_decision(result):
+            return {"outcome": "REJECT", "reason": "Vortex denied or did not explicitly permit"}
+        return {"outcome": result["outcome"], "reason_code": result.get("reason_code"), "permitted": True,
+                "policy_id": result["policy_id"], "policy_version": result["policy_version"],
+                "trace_id": result.get("trace_id")}
 

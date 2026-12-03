@@ -90,14 +90,21 @@ async function enqueue(env, eventId, data, verifiedTimestamp, auditDetail = "que
   const now = Date.now() / 1000, payload = JSON.stringify(data.payload);
   const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued','running')").first();
   if (pending.n >= 1000) return json({ error: "queue is full" }, 429);
-  const inserted = await env.DB.prepare("INSERT OR IGNORE INTO jobs(id,kind,payload,agent,status,attempts,created_at,updated_at,event_timestamp) VALUES(?,?,?,?,?,0,?,?,?)")
-    .bind(eventId, data.kind, payload, agent, "queued", now, now, verifiedTimestamp).run();
-  if (!inserted.meta?.changes) {
+  const inserted = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO jobs(id,kind,payload,agent,status,attempts,created_at,updated_at,event_timestamp) VALUES(?,?,?,?,?,0,?,?,?)")
+      .bind(eventId, data.kind, payload, agent, "queued", now, now, verifiedTimestamp),
+    env.DB.prepare("INSERT INTO audit(job,decision,detail,ts) SELECT ?, 'AUDIT', ?, ? WHERE changes()=1")
+      .bind(eventId, auditDetail, now),
+  ]);
+  if (!inserted[0].meta?.changes) {
     const old = await env.DB.prepare("SELECT kind,payload FROM jobs WHERE id=?").bind(eventId).first();
     if (!old || old.kind !== data.kind || old.payload !== payload) return json({ error: "event ID collision" }, 409);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO audit(job,decision,detail,ts) SELECT ?, 'AUDIT', ?, ? WHERE NOT EXISTS (SELECT 1 FROM audit WHERE job=? AND detail=?)")
+        .bind(eventId, auditDetail, now, eventId, auditDetail),
+    ]);
     return json({ accepted: true, event_id: eventId, duplicate: true }, 202);
   }
-  await audit(env.DB, eventId, "AUDIT", auditDetail);
   return json({ accepted: true, event_id: eventId }, 202);
 }
 

@@ -4,20 +4,27 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import runtime from "../src/index.js";
 
-function createQueue() {
+function createQueue({ failAudit = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  let shouldFailAudit = failAudit;
   const statement = (sql, args = []) => ({
     bind: (...args) => statement(sql, args),
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
-    run: () => sqlite.prepare(sql).run(...args),
+    first: async () => sqlite.prepare(sql).get(...args) ?? null,
+    run: async () => {
+      if (shouldFailAudit && /^INSERT INTO audit/.test(sql.trim())) throw new Error("injected audit failure");
+      const result = sqlite.prepare(sql).run(...args);
+      return { meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
+    },
   });
   const DB = {
     prepare: statement,
     batch: async statements => {
       sqlite.exec("BEGIN");
       try {
-        const results = statements.map(query => query.run());
+        const results = [];
+        for (const query of statements) results.push(await query.run());
         sqlite.exec("COMMIT");
         return results;
       } catch (error) {
@@ -26,13 +33,27 @@ function createQueue() {
       }
     },
   };
-  return { sqlite, DB };
+  return { sqlite, DB, setAuditFailure: value => { shouldFailAudit = value; } };
 }
 
 async function tick(env) {
   let work;
   await runtime.scheduled({ scheduledTime: Date.now() }, env, { waitUntil: promise => { work = promise; } });
   await work;
+}
+
+async function signedEventRequest(eventId, data, secret) {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const raw = new TextEncoder().encode(JSON.stringify(data));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const prefix = new TextEncoder().encode(timestamp + "." + eventId + ".");
+  const message = new Uint8Array(prefix.length + raw.length);
+  message.set(prefix); message.set(raw, prefix.length);
+  const signature = "sha256=" + [...new Uint8Array(await crypto.subtle.sign("HMAC", key, message))]
+    .map(value => value.toString(16).padStart(2, "0")).join("");
+  return new Request("https://runtime.test/v1/events", { method: "POST", headers: {
+    "content-type": "application/json", "x-event-id": eventId, "x-event-timestamp": timestamp, "x-event-signature": signature,
+  }, body: raw });
 }
 
 test("Revenue saves an outreach draft and Engineering queues one separate DevOps review", async () => {
@@ -69,6 +90,38 @@ test("Revenue saves an outreach draft and Engineering queues one separate DevOps
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE detail LIKE 'handoff:%'").get().n, 1);
   } finally {
     globalThis.fetch = originalFetch;
+    sqlite.close();
+  }
+});
+
+test("event acceptance and ingress audit are atomic; duplicates repair missing queue audits", async () => {
+  const { sqlite, DB, setAuditFailure } = createQueue({ failAudit: true });
+  const secret = "webhook-secret-for-test-only";
+  const event = { kind: "growth.request", payload: { topic: "audit retention" } };
+  const env = { DB, RUNTIME_WEBHOOK_SECRET: secret };
+  try {
+    await assert.rejects(runtime.fetch(await signedEventRequest("atomic-event", event, secret), env), /injected audit failure/);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM jobs").get().n, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit").get().n, 0);
+
+    setAuditFailure(false);
+    const accepted = await runtime.fetch(await signedEventRequest("atomic-event", event, secret), env);
+    assert.equal(accepted.status, 202);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM jobs").get().n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE job=? AND detail='queued'").get("atomic-event").n, 1);
+
+    const duplicate = await runtime.fetch(await signedEventRequest("atomic-event", event, secret), env);
+    assert.equal(duplicate.status, 202);
+    assert.equal((await duplicate.json()).duplicate, true);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE job=? AND detail='queued'").get("atomic-event").n, 1);
+
+    sqlite.prepare("INSERT INTO jobs(id,kind,payload,agent,status,created_at,updated_at,event_timestamp) VALUES(?,?,?,?,?,?,?,?)")
+      .run("legacy-orphan", "growth.request", JSON.stringify(event.payload), "growth", "queued", 0, 0, Math.floor(Date.now() / 1000));
+    const repaired = await runtime.fetch(await signedEventRequest("legacy-orphan", event, secret), env);
+    assert.equal(repaired.status, 202);
+    assert.equal((await repaired.json()).duplicate, true);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE job=? AND detail='queued'").get("legacy-orphan").n, 1);
+  } finally {
     sqlite.close();
   }
 });
