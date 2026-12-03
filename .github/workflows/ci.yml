@@ -39,6 +39,7 @@ jobs:
         console.log('Scanner UI and Pages Functions syntax OK');
         NODE
         node tests/prompt-triage-regression.cjs
+        node tests/scans-proxy-regression.cjs
 
     - name: Run Cargo Check
       run: cargo check --manifest-path backend/Cargo.toml
