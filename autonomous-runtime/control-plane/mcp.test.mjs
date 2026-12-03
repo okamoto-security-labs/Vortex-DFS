@@ -75,3 +75,48 @@ test("D1 SQL consumes a grant once and rejects collisions, expiry, and other act
     db.close();
   }
 });
+
+test("gateway requires an authorized identity and audited approval; executor uses a separate channel", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFileSync } = await import("node:fs");
+  const { createHmac } = await import("node:crypto");
+  const { privateGateway, executorDelivery } = await import("./gateway.mjs");
+  const db = new DatabaseSync(":memory:");
+  const key = "fixture-signing-key-not-a-credential";
+  const connect = (path, token, data = {}) => new Request("https://gateway.invalid" + path, {
+    method: "POST", headers: { Authorization: token }, body: JSON.stringify(data),
+  });
+  try {
+    for (const migration of ["0003_control_plane.sql", "0004_control_plane_receipts.sql"]) {
+      db.exec(readFileSync(new URL("../cloudflare-worker/migrations/" + migration, import.meta.url), "utf8"));
+    }
+    db.prepare("INSERT INTO control_plane_approval VALUES (?, ?, ?, ?)").run(args.approval_id, "operator", args.commit, 20);
+    const d1 = { prepare: sql => ({ bind: (...values) => ({ first: () => db.prepare(sql).get(...values) }) }) };
+    let audited = false;
+    const gateway = privateGateway({ db: d1, clock: () => 10,
+      verifyIdentity: async request => request.headers.get("Authorization") === "mcp-identity"
+        ? { subject: "operator", scopes: ["missions:dispatch", "missions:read"] } : null,
+      authorizeAndAudit: async () => audited });
+    const deliver = executorDelivery({ db: d1, clock: () => 11, approvedCommit: args.commit,
+      verifyExecutor: async request => request.headers.get("Authorization") === "executor-identity",
+      signingKey: key });
+    const dispatch = token => connect("/call", token, { name: "codex_dispatch", args });
+    assert.equal((await gateway(dispatch("executor-identity"))).status, 401);
+    assert.equal((await gateway(dispatch("mcp-identity"))).status, 403);
+    audited = true;
+    assert.equal((await (await gateway(dispatch("mcp-identity"))).json()).status, "queued");
+    assert.equal((await deliver(connect("/pull", "mcp-identity"))).status, 401);
+    const envelope = await (await deliver(connect("/pull", "executor-identity"))).json();
+    const payload = JSON.stringify({ commit_sha: args.commit, expires: 20, role: "codex_smoke" });
+    const expected = createHmac("sha256", key).update("11." + args.request_id + "." + payload).digest("hex");
+    assert.equal(envelope.signature, "sha256=" + expected);
+    const receipt = { mission_id: args.request_id, status: "codex_verified" };
+    assert.equal((await deliver(connect("/receipt", "executor-identity", receipt))).status, 200);
+    assert.equal((await deliver(connect("/receipt", "executor-identity", { ...receipt, status: "queued" }))).status, 409);
+    assert.equal((await deliver(connect("/pull", "executor-identity"))).status, 204);
+    const query = { name: "missions_get", args: { mission_id: args.request_id } };
+    assert.equal((await (await gateway(connect("/call", "mcp-identity", query))).json()).status, "codex_verified");
+  } finally {
+    db.close();
+  }
+});
