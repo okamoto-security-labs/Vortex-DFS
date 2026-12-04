@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: "22"
       - id: mcp_tests
-        run: node --experimental-sqlite --test control-plane/mcp.test.mjs
+        run: node --experimental-sqlite --test control-plane/*.test.mjs
       - id: worker_tests
         run: npm test
         working-directory: autonomous-runtime/cloudflare-worker
@@ -40,6 +40,10 @@ jobs:
             npm exec --yes --package=wrangler@4.170.0 -- wrangler deploy "$entry" \
               --dry-run --name okamoto-preflight --compatibility-date 2026-12-02 \
               --outdir "$RUNNER_TEMP/okamoto-bundles/${entry%%/*}"
+          done
+          for config in wrangler.gateway-staging.template.json wrangler.bootstrap-staging.json; do
+            npm exec --yes --package=wrangler@4.170.0 -- wrangler deploy \
+              --dry-run --config "control-plane/$config" --outdir "$RUNNER_TEMP/okamoto-bundles/$config"
           done
       - name: Publish hosted validation results
         if: ${{ always() }}

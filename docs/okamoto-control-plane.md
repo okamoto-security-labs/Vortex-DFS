@@ -91,3 +91,56 @@ acompanha o ID por uma janela de 120 segundos e só retorna sucesso para
 `codex_verified`. Registre em separado a decisão persistida do Vortex ligada
 à aprovação, ao SHA e ao ID. A verificação não cria missões, não repete despachos
 e não serve como prova isolada de auditoria.
+
+## Gateway dedicado e bootstrap
+
+Use apenas `okamoto-control-plane-staging` (fachada) e
+`okamoto-control-plane-gateway-staging` (gateway privado). O gateway executa o
+autorizador Vortex no próprio Worker e persiste sua auditoria junto ao outbox,
+no D1 exclusivo `okamoto-control-plane-staging`. A pasta
+`autonomous-runtime/control-plane/migrations/` contém somente os schemas de
+auditoria, aprovação, despacho e recibo. O D1 comercial e o Runtime existentes
+ficam fora desta publicação.
+
+O gateway requer issuer e JWKS HTTPS aprovados, token de acesso `at+jwt` RS256
+com `kid`, audiência exata do MCP, tenant, sujeito, expiração e escopos. As
+variáveis são `CONTROL_PLANE_OAUTH_ISSUER`, `CONTROL_PLANE_OAUTH_JWKS_URL`,
+`CONTROL_PLANE_TENANT_ID`, `CONTROL_PLANE_APPROVED_COMMIT` e
+`CONTROL_PLANE_STAGING_D1_ID`. O renderizador
+`python3 autonomous-runtime/control-plane/render_gateway_staging.py` produz
+somente configuração não secreta. Os secrets do gateway são
+`CONTROL_PLANE_VORTEX_API_KEY`, `FACTORY_DELIVERY_TOKEN` e
+`FACTORY_DELIVERY_SIGNING_KEY`. O Courier vive no executor autorizado, com
+`FACTORY_DELIVERY_URL` apontando para a fachada de staging terminada em
+`/control-plane/executor`. Somente `/pull` e `/receipt` chegam ao gateway
+pela fachada, e ambas exigem autenticação de transporte separada.
+
+Sequência autorizada de bootstrap:
+
+1. Confirme o banco separado por nome e UUID com
+   `GET /accounts/{account_id}/d1/database?name=okamoto-control-plane-staging`.
+   Se estiver ausente e a conta tiver capacidade gratuita, crie apenas esse
+   banco com `POST /accounts/{account_id}/d1/database` e corpo
+   `{"name":"okamoto-control-plane-staging"}`. Confirme o UUID pelo inventário
+   antes de aplicar as migrações da pasta dedicada com Wrangler no alvo
+   `okamoto-control-plane-staging`.
+2. Publique o gateway usando o manifesto renderizado e apenas o binding D1
+   `DB`. Mantenha `workers_dev=false`, previews desativados e nenhuma rota.
+   Provisione os três secrets por canal protegido no gateway. Na API Cloudflare,
+   o upload multipart usa `PUT /accounts/{account_id}/workers/scripts/okamoto-control-plane-gateway-staging`.
+   A configuração dos secrets usa `PUT /accounts/{account_id}/workers/scripts/okamoto-control-plane-gateway-staging/secrets`
+   com `name`, `type: secret_text` e o valor injetado pelo canal protegido.
+3. Para a primeira publicação da fachada, use
+   `autonomous-runtime/control-plane/wrangler.bootstrap-staging.json` somente
+   se o inventário confirmar que a fachada está ausente. O módulo inicial
+   responde 404 e não tem rotas públicas ou bindings externos. Registre o UUID dessa versão
+   como referência de rollback. O gate de release existente exige exatamente
+   uma versão ativa a 100%; mantenha-o para promover o manifesto com o binding
+   `CONTROL_PLANE_GATEWAY`. Em releases posteriores, capture os IDs ativos de
+   ambos os Workers, valide o gateway primeiro e execute o smoke autenticado
+   da fachada. Em falha, reverta apenas os candidatos que ainda estiverem
+   ativos. O rollback de código não desfaz dados ou migrações.
+4. Registre a decisão Vortex pelo fingerprint da aprovação que inclui o ID da
+   missão. Só faça o canário após aprovação de uso único e com executor
+   hospedado autorizado. Confirme o mesmo ID no outbox, na aprovação auditada
+   e no recibo `codex_verified`. O smoke de publicação é somente leitura.

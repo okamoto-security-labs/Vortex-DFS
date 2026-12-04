@@ -17,7 +17,6 @@ from sender import NoRedirect
 
 WORKER = "okamoto-control-plane-staging"
 STAGING_ORIGIN = "https://okamoto-control-plane-staging.gugaokamoto1.workers.dev"
-GATEWAY = "okamoto-control-plane-gateway-staging"
 ROUTE = "/control-plane/mcp"
 DISCOVERY = "/.well-known/oauth-protected-resource" + ROUTE
 
@@ -90,12 +89,14 @@ def main():
 
     with TemporaryDirectory() as directory:
         config = Path(directory) / "wrangler.json"
-        config.write_text(json.dumps({
-            "account_id": account, "name": WORKER, "main": str(RUNTIME / "control-plane/staging.mjs"),
-            "compatibility_date": "2026-12-02", "workers_dev": True, "preview_urls": False,
-            "services": [{"binding": "CONTROL_PLANE_GATEWAY", "service": GATEWAY}],
-            "vars": {"CONTROL_PLANE_OAUTH_RESOURCE": origin + ROUTE, "CONTROL_PLANE_OAUTH_ISSUER": issuer},
-        }))
+        template = Path(__file__).with_name("wrangler.staging.template.json")
+        manifest = json.loads(template.read_text())
+        require(manifest["name"] == WORKER and manifest["vars"]["CONTROL_PLANE_OAUTH_RESOURCE"] == origin + ROUTE,
+                "Staging manifest does not match approved target")
+        manifest["account_id"] = account
+        manifest["main"] = str(template.parent / manifest["main"])
+        manifest["vars"]["CONTROL_PLANE_OAUTH_ISSUER"] = issuer
+        config.write_text(json.dumps(manifest))
 
         def wrangler(*arguments):
             result = subprocess.run([*WRANGLER, *arguments, "--config", str(config)],
