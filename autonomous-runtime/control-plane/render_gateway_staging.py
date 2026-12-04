@@ -10,11 +10,8 @@ from uuid import UUID
 from release_staging import ROUTE, STAGING_ORIGIN
 
 ACCOUNT = "fa1fbc8124974f4372e5472e5c4b4a4a"
-FORBIDDEN_DATABASES = {
-    "1f68724f-7fc3-4d77-8e5f-7915cf9bfec8",
-    "43b23162-ce4e-45bc-a8a0-294b753e61a2",
-    str(UUID(int=0)),
-}
+# Resource identifier for the dedicated D1 in the approved staging account.
+STAGING_DATABASE_ID = "9d697554-c42c-4d6b-b7be-8c5e84283c5a"
 
 
 def https_url(value):
@@ -30,7 +27,7 @@ def render(settings):
     jwks = settings.get("CONTROL_PLANE_OAUTH_JWKS_URL", "")
     tenant = settings.get("CONTROL_PLANE_TENANT_ID", "")
     commit = settings.get("CONTROL_PLANE_APPROVED_COMMIT", "")
-    if (account != ACCOUNT or database in FORBIDDEN_DATABASES
+    if (account != ACCOUNT or database != STAGING_DATABASE_ID
             or not https_url(issuer) or not https_url(jwks)
             or not re.fullmatch(r"[A-Za-z0-9:@._|+/-]{1,200}", tenant)
             or not re.fullmatch(r"[a-f0-9]{40}", commit)):
