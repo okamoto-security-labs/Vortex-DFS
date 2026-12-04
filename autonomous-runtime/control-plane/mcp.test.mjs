@@ -170,4 +170,21 @@ test("mount publishes OAuth discovery on the fixed HTTPS staging origin", async 
   const response = await worker.fetch(new Request(origin + route, { method: "POST", body: "{}" }), env);
   assert.equal(response.status, 401);
   assert.equal(response.headers.get("www-authenticate"), `Bearer resource_metadata="${origin + discovery}"`);
+  const invoke = () => worker.fetch(new Request(origin + route, { method: "POST",
+    headers: { Authorization: "Bearer synthetic" }, body: JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "services_get" },
+    }) }), env);
+  const gatewayCalls = [];
+  env.CONTROL_PLANE_GATEWAY.fetch = async request => {
+    const path = new URL(request.url).pathname;
+    gatewayCalls.push(path);
+    return path === "/authenticate" ? Response.json({ subject: "test", scopes: ["services:read"] })
+      : new Response(null, { status: 403 });
+  };
+  assert.equal((await (await invoke()).json()).error.code, -32003);
+  assert.deepEqual(gatewayCalls, ["/authenticate", "/authorize"]);
+  env.CONTROL_PLANE_GATEWAY.fetch = async () => { throw new Error("test internal detail"); };
+  const unavailable = await invoke();
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), { error: "authentication unavailable" });
 });

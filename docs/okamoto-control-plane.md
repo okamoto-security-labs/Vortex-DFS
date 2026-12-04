@@ -82,3 +82,12 @@ O smoke exige discovery correspondente, desafio Bearer, recusa de token inválid
 Para o canário, use uma identidade separada com `missions:dispatch` e `missions:read`, aprovação Vortex de uso único vinculada ao SHA e um executor hospedado autorizado. Configure `FACTORY_DELIVERY_URL`, `FACTORY_DELIVERY_TOKEN` e `FACTORY_DELIVERY_SIGNING_KEY` no executor, com volume privado persistente para a fila SQLite, identidade Codex própria e as unidades existentes. O smoke de publicação não concede despacho nem envia uma missão. O aceite operacional requer verificar o mesmo ID no outbox, no registro Vortex e no recibo `codex_verified`.
 
 A regra de revisão exige aprovação de uma identidade humana ou de integração elegível, independente do autor segundo o GitHub. Use revisão automatizada para evidência técnica e um revisor autorizado para aprovação quando o fundador for o autor. Em PR de autoria independente, o fundador pode ser o revisor se o GitHub contabilizar sua aprovação. A regra descarta aprovações após novos commits.
+
+Após um operador autorizado despachar o canário, execute
+`python3 autonomous-runtime/control-plane/verify_staging_receipt.py <mission_id>`.
+Use `CONTROL_PLANE_STAGING_ORIGIN` e `CONTROL_PLANE_RECEIPT_TOKEN` com apenas
+`missions:read`, emitido para o mesmo sujeito que iniciou a missão. O verificador
+acompanha o ID por uma janela de 120 segundos e só retorna sucesso para
+`codex_verified`. Registre em separado a decisão persistida do Vortex ligada
+à aprovação, ao SHA e ao ID. A verificação não cria missões, não repete despachos
+e não serve como prova isolada de auditoria.
