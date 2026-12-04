@@ -62,3 +62,23 @@ Rascunho de ativação para o catálogo existente, sem criação em live:
 - Preço avulso em USD com `unit_amount=49900`.
 - Payment Link dedicado à oferta aprovada, com ID de produto e preço associados ao CRM de Sales. Ative somente após aprovação do escopo, termos e identidade comercial. Antes de publicar, reconfirme por nome, preço e referência comercial para evitar duplicata.
 - Para conciliar, obtenha da fonte autorizada de Sales a mesma coorte e janela do agregado de Stripe. Identifique apenas pagamentos da oferta pelo ID final, exclua sessões de teste e use conversões pagas confirmadas. Registre somente agregados no Runtime. A evidência de um item de catálogo ou de um link de pagamento não reflete uma venda.
+
+## Release do Control Plane em staging
+
+O workflow `Control Plane MCP staging` só publica a partir de `integration/okamoto-enterprise` e exige o ambiente GitHub `staging`. O push só dispara a publicação quando a variável de repositório `CONTROL_PLANE_STAGING_AUTO_RELEASE=true` estiver habilitada. O disparo manual depende de o GitHub reconhecer o workflow na branch padrão. As execuções são serializadas. A primeira execução exige um Worker dedicado de staging já autorizado com uma versão ativa a 100%, para existir um destino de rollback.
+
+O Worker alvo é `okamoto-control-plane-staging` e aponta por service binding para `okamoto-control-plane-gateway-staging`. O release publica apenas a fachada MCP de staging. O gateway existente precisa fornecer o verificador OAuth, a autorização Vortex e o outbox D1 de staging. A fachada não mantém dados, não aplica migrações e responde 404 fora das rotas do Control Plane.
+
+| GitHub staging | Uso e acesso mínimos |
+| --- | --- |
+| Variable `CLOUDFLARE_ACCOUNT_ID` | Conta do Worker de staging já aprovado. |
+| Variable `CONTROL_PLANE_STAGING_ORIGIN` | URL HTTPS workers.dev exata do Worker `okamoto-control-plane-staging`. |
+| Variable `CONTROL_PLANE_OAUTH_ISSUER` | URL HTTPS do emissor autorizado pelo gateway de staging. |
+| Secret `CLOUDFLARE_API_TOKEN` | Workers Scripts Edit na conta para ler versões, publicar e reverter. Use identidade dedicada. Não configure permissões D1, DNS ou Zone para este workflow. |
+| Secret `CONTROL_PLANE_SMOKE_TOKEN` | Bearer de staging com audiência igual à URL MCP e apenas `cloudflare:read`. Renove pelo canal autorizado antes de expirar. |
+
+O smoke exige discovery correspondente, desafio Bearer, recusa de token inválido, inicialização autenticada, listagem limitada a `workers_get`, leitura autorizada e recusa de despacho pelo escopo. A leitura passa pelo contrato de autorização e auditoria do gateway. Confirme o registro persistido na fonte Vortex autorizada antes de aceitar um canário real. O workflow restaura a versão anterior se o smoke falhar e o candidato ainda detiver 100% do tráfego.
+
+Para o canário, use uma identidade separada com `missions:dispatch` e `missions:read`, aprovação Vortex de uso único vinculada ao SHA e um executor hospedado autorizado. Configure `FACTORY_DELIVERY_URL`, `FACTORY_DELIVERY_TOKEN` e `FACTORY_DELIVERY_SIGNING_KEY` no executor, com volume privado persistente para a fila SQLite, identidade Codex própria e as unidades existentes. O smoke de publicação não concede despacho nem envia uma missão. O aceite operacional requer verificar o mesmo ID no outbox, no registro Vortex e no recibo `codex_verified`.
+
+A regra de revisão exige aprovação de uma identidade humana ou de integração elegível, independente do autor segundo o GitHub. Use revisão automatizada para evidência técnica e um revisor autorizado para aprovação quando o fundador for o autor. Em PR de autoria independente, o fundador pode ser o revisor se o GitHub contabilizar sua aprovação. A regra descarta aprovações após novos commits.

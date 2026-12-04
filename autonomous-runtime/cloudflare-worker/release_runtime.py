@@ -14,8 +14,8 @@ WRANGLER = ["npx", "--yes", "wrangler@4.170.0"]
 DIRECTORY = Path(__file__).resolve().parent
 
 
-def current_version(account, token):
-    endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/{WORKER}/deployments"
+def current_version(account, token, worker=WORKER):
+    endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/{worker}/deployments"
     request = urllib.request.Request(endpoint, headers={"Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(request, timeout=15) as response:
         payload = json.load(response)

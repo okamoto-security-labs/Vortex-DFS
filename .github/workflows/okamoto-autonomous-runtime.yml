@@ -3,7 +3,7 @@ on:
   push:
     paths: ["autonomous-runtime/**", ".github/workflows/okamoto-autonomous-runtime.yml"]
   pull_request:
-    paths: ["autonomous-runtime/**", ".github/workflows/okamoto-autonomous-runtime.yml"]
+    branches: ["**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
         run: |
-          for entry in cloudflare-worker/src/index.js vortex-authorizer/src/index.js control-plane/mount.mjs; do
+          for entry in cloudflare-worker/src/index.js vortex-authorizer/src/index.js control-plane/staging.mjs; do
             npm exec --yes --package=wrangler@4.170.0 -- wrangler deploy "$entry" \
               --dry-run --name okamoto-preflight --compatibility-date 2026-12-02 \
               --outdir "$RUNNER_TEMP/okamoto-bundles/${entry%%/*}"
