@@ -31,14 +31,19 @@ def post(opener, endpoint, token, data):
 
 def cycle(queue, opener, endpoint, token, signing_key):
     destination = hashlib.sha256(endpoint.encode()).hexdigest()
-    envelope = post(opener, endpoint + "/pull", token, {})
-    if envelope is not None:
-        if not isinstance(envelope, dict) or not isinstance(envelope.get("mission"), dict):
-            raise ValueError("invalid remote envelope")
-        if envelope["mission"].get("role") != "codex_smoke":
-            raise ValueError("unsupported remote role")
-        queue.submit(envelope, signing_key, int(time.time()), receipt_destination=destination)
+    try:
+        envelope = post(opener, endpoint + "/pull", token, {})
+        if envelope is not None:
+            if not isinstance(envelope, dict) or not isinstance(envelope.get("mission"), dict):
+                raise ValueError("invalid remote envelope")
+            if envelope["mission"].get("role") != "codex_smoke":
+                raise ValueError("unsupported remote role")
+            queue.submit(envelope, signing_key, int(time.time()), receipt_destination=destination)
+    finally:
+        send_pending_receipts(queue, opener, endpoint, token, destination)
 
+
+def send_pending_receipts(queue, opener, endpoint, token, destination):
     filters = ",".join("?" for _ in TERMINAL)
     pending = queue.db.execute(
         f"""SELECT m.id, m.status FROM courier_pending_receipts p JOIN missions m ON m.id=p.mission_id

@@ -44,6 +44,7 @@ test("Revenue saves an outreach draft and Engineering queues one separate DevOps
   const calls = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_url, request) => {
+    assert.ok(request.signal instanceof AbortSignal);
     const task = JSON.parse(JSON.parse(request.body).messages[1].content);
     calls.push(task);
     return Response.json({ choices: [{ message: { content: JSON.stringify({

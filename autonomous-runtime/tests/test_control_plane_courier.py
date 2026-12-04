@@ -22,14 +22,17 @@ class CourierTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             queue = Queue(Path(directory) / "missions.db")
             try:
-                with patch("control_plane_courier.post", side_effect=[envelope, None, {"accepted": True}]) as post:
+                responses = [envelope, OSError("pull unavailable"), {"accepted": True}]
+                with patch("control_plane_courier.post", side_effect=responses) as post:
                     cycle(queue, None, "https://fixture.invalid", "synthetic-transport-token", key)
                     queue.claim(stamp)
                     queue.finish(identifier, "codex_verified")
-                    cycle(queue, None, "https://fixture.invalid", "synthetic-transport-token", key)
+                    with self.assertRaises(OSError):
+                        cycle(queue, None, "https://fixture.invalid", "synthetic-transport-token", key)
                     self.assertEqual(post.call_args.args[-1],
                                      {"mission_id": identifier, "status": "codex_verified"})
                 self.assertEqual(queue.db.execute("SELECT count(*) FROM missions").fetchone()[0], 1)
+                self.assertEqual(queue.db.execute("SELECT count(*) FROM courier_pending_receipts").fetchone()[0], 0)
                 forged = {**envelope, "signature": "sha256=" + "0" * 64}
                 with (patch("control_plane_courier.post", return_value=forged),
                       self.assertRaises(ValueError)):

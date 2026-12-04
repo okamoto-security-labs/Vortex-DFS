@@ -23,6 +23,7 @@ async function gateway(binding, path, payload, bearer) {
     method: "POST", headers, body: JSON.stringify(payload),
   }));
   if (path === "authenticate" && (response.status === 401 || response.status === 403)) return null;
+  if (path === "authorize" && response.status === 403) return { audited: false };
   if (!response.ok) throw new Error("private control plane unavailable");
   return response.json();
 }
