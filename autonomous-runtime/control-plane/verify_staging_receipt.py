@@ -11,9 +11,9 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sender import NoRedirect
+from release_staging import STAGING_ORIGIN
 
 ROUTE = "/control-plane/mcp"
-ORIGIN = re.compile(r"https://okamoto-control-plane-staging\.[a-z0-9-]+\.workers\.dev")
 MISSION = re.compile(r"[a-f0-9]{32}")
 
 
@@ -47,9 +47,9 @@ def main():
     args = parser.parse_args()
     origin = os.environ.get("CONTROL_PLANE_STAGING_ORIGIN", "")
     token = os.environ.get("CONTROL_PLANE_RECEIPT_TOKEN", "")
-    if not ORIGIN.fullmatch(origin) or not token or not MISSION.fullmatch(args.mission_id):
+    if origin != STAGING_ORIGIN or not token or not MISSION.fullmatch(args.mission_id):
         parser.error("valid staging origin, receipt credential and mission ID required")
-    opener = urllib.request.build_opener(NoRedirect())
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     deadline = time.monotonic() + 120
     try:
         while time.monotonic() < deadline:

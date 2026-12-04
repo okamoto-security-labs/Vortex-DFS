@@ -16,6 +16,7 @@ from release_runtime import WRANGLER, current_version, release
 from sender import NoRedirect
 
 WORKER = "okamoto-control-plane-staging"
+STAGING_ORIGIN = "https://okamoto-control-plane-staging.gugaokamoto1.workers.dev"
 GATEWAY = "okamoto-control-plane-gateway-staging"
 ROUTE = "/control-plane/mcp"
 DISCOVERY = "/.well-known/oauth-protected-resource" + ROUTE
@@ -83,7 +84,7 @@ def main():
     origin = os.environ.get("CONTROL_PLANE_STAGING_ORIGIN", "")
     issuer = os.environ.get("CONTROL_PLANE_OAUTH_ISSUER", "")
     require(re.fullmatch(r"[a-f0-9]{32}", account) and token and smoke_token, "Missing staging credentials")
-    require(re.fullmatch(r"https://okamoto-control-plane-staging\.[a-z0-9-]+\.workers\.dev", origin),
+    require(origin == STAGING_ORIGIN,
             "Invalid staging origin")
     require(re.fullmatch(r"https://[a-zA-Z0-9.-]+(?:/[a-zA-Z0-9._~/-]+)?", issuer), "Invalid OAuth issuer")
 
