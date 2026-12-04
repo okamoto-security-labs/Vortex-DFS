@@ -1,3 +1,4 @@
+import { fulfillment, settleCase } from "./fulfillment.mjs";
 const encoder = new TextEncoder();
 const id = (value, pattern) => typeof value === "string" && pattern.test(value);
 const response = (status, result) => Response.json({ result }, { status });
@@ -21,6 +22,9 @@ async function authentic(body, header, secret, now) {
 
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname.startsWith("/sprint/")) {
+      try { return await fulfillment(request, env); } catch { return response(503, "retry"); }
+    }
     if (request.method !== "POST" || new URL(request.url).pathname !== "/stripe/sprint-webhook") {
       return response(404, "not_found");
     }
@@ -57,12 +61,16 @@ export default {
     const session = event?.data?.object;
     if (event?.type !== "checkout.session.completed" || event.livemode !== false ||
         session?.livemode !== false || session.object !== "checkout.session" ||
-        session.payment_link !== env.SPRINT_PAYMENT_LINK || session.mode !== "payment" ||
+        session.mode !== "payment" ||
         session.status !== "complete" || session.payment_status !== "paid" ||
         session.currency !== "usd" || session.amount_total !== 49900) return response(200, "ignored");
     if (!id(session.id, /^cs_test_[A-Za-z0-9]+$/) || !id(event.id, /^evt_[A-Za-z0-9]+$/)) {
       return response(400, "invalid_identifier");
     }
+    if (session.payment_link === null && env.SPRINT_ADMIN_TOKEN) {
+      try { return await settleCase(event, session, env); } catch { return response(503, "retry"); }
+    }
+    if (session.payment_link !== env.SPRINT_PAYMENT_LINK) return response(200, "ignored");
     try {
       const result = await env.SPRINT_INTAKE_DB.prepare(
         "INSERT INTO sprint_orders (checkout_id, first_event_id, amount_minor, currency, received_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING"
