@@ -1,0 +1,14 @@
+{
+  "name": "okamoto-control-plane-staging",
+  "main": "./staging.mjs",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": true,
+  "preview_urls": false,
+  "services": [{
+    "binding": "CONTROL_PLANE_GATEWAY",
+    "service": "okamoto-control-plane-gateway-staging"
+  }],
+  "vars": {
+    "CONTROL_PLANE_OAUTH_RESOURCE": "https://okamoto-control-plane-staging.gugaokamoto1.workers.dev/control-plane/mcp"
+  }
+}

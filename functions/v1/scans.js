@@ -1,3 +1,5 @@
+const MAX_BODY_BYTES = 4096;
+
 function backend(env, path) {
   const base = env.VORTEX_BACKEND_BASE_URL;
   if (!base || !/^https:\/\/[a-zA-Z0-9.-]+(?::443)?\/?$/.test(base)) return null;
@@ -11,11 +13,37 @@ export async function onRequestPost({ request, env }) {
   if (!url || !secret || secret.length < 24 || !ip) {
     return Response.json({ error: "Scanner backend not configured" }, { status: 503 });
   }
-  if ((Number(request.headers.get("Content-Length")) || 0) > 4096) {
+  if (Number(request.headers.get("Content-Length")) > MAX_BODY_BYTES) {
     return Response.json({ error: "Request too large" }, { status: 413 });
   }
-  const body = await request.text();
-  if (body.length > 4096) return Response.json({ error: "Request too large" }, { status: 413 });
+  const reader = request.body?.getReader();
+  const bytes = new Uint8Array(MAX_BODY_BYTES);
+  let length = 0;
+  if (reader) {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value.byteLength > MAX_BODY_BYTES - length) {
+          // A slow cancellation must not delay the rejection.
+          void reader.cancel().catch(() => {});
+          return Response.json({ error: "Request too large" }, { status: 413 });
+        }
+        bytes.set(value, length);
+        length += value.byteLength;
+      }
+    } catch (_) {
+      return Response.json({ error: "Unable to read request body" }, { status: 400 });
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  let body;
+  try {
+    body = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, length));
+  } catch (_) {
+    return Response.json({ error: "Request body must be valid UTF-8" }, { status: 400 });
+  }
   const headers = {
     "Content-Type": "application/json",
     "X-Vortex-Client-IP": ip,

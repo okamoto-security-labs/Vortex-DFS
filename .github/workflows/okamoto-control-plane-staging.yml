@@ -1,0 +1,41 @@
+name: Control Plane MCP staging
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/okamoto-enterprise]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: okamoto-control-plane-staging
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/integration/okamoto-enterprise' && (github.event_name == 'workflow_dispatch' || vars.CONTROL_PLANE_STAGING_AUTO_RELEASE == 'true')
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check MCP, Courier and rollback contracts
+        working-directory: autonomous-runtime
+        run: |
+          python3 -m unittest discover -s tests
+          node --experimental-sqlite --test control-plane/*.test.mjs
+      - name: Publish with guarded rollback
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CONTROL_PLANE_SMOKE_TOKEN: ${{ secrets.CONTROL_PLANE_SMOKE_TOKEN }}
+          CONTROL_PLANE_STAGING_ORIGIN: ${{ vars.CONTROL_PLANE_STAGING_ORIGIN }}
+          CONTROL_PLANE_OAUTH_ISSUER: ${{ vars.CONTROL_PLANE_OAUTH_ISSUER }}
+          WRANGLER_SEND_METRICS: "false"
+        run: python3 autonomous-runtime/control-plane/release_staging.py

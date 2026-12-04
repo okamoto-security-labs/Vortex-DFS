@@ -1,0 +1,20 @@
+[Unit]
+Description=Okamoto Factory telemetry on GitHub issue 67
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I %h/.local/lib/okamoto-factory/telemetry.py --repo %h/okamoto-factory/Vortex-DFS --executor-repo %h/.local/share/okamoto-factory/executor-repo --mission-db %h/.local/state/okamoto-factory/missions.db --state %h/.local/state/okamoto-factory-telemetry
+Environment=GH_PROMPT_DISABLED=1
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+UMask=0077
+Restart=on-failure
+RestartSec=30s
+NoNewPrivileges=yes
+PrivateTmp=yes
+MemoryMax=256M
+TasksMax=32
+
+[Install]
+WantedBy=default.target

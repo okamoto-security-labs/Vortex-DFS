@@ -1,0 +1,49 @@
+name: deploy-okamoto-runtime
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: autonomous-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm test
+        working-directory: autonomous-runtime/cloudflare-worker
+
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: okamoto-runtime-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: autonomous-runtime/cloudflare-worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
+      RUNTIME_WEBHOOK_SECRET: ${{ secrets.RUNTIME_WEBHOOK_SECRET }}
+      RUNTIME_ADMIN_TOKEN: ${{ secrets.RUNTIME_ADMIN_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Publish existing runtime, verify, and recover if needed
+        run: python3 release_runtime.py

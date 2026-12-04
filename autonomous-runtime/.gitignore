@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.db
+data/
+cloudflare-worker/wrangler.toml
+cloudflare-worker/wrangler.vortex.toml

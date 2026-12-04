@@ -1,0 +1,66 @@
+name: runtime-ci
+on:
+  push:
+    paths: ["autonomous-runtime/**", ".github/workflows/okamoto-autonomous-runtime.yml"]
+  pull_request:
+    branches: ["**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: autonomous-runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: python_tests
+        run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - id: mcp_tests
+        run: node --experimental-sqlite --test control-plane/*.test.mjs
+      - id: worker_tests
+        run: npm test
+        working-directory: autonomous-runtime/cloudflare-worker
+      - name: Check Cloudflare module bundles
+        id: bundles
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          for entry in cloudflare-worker/src/index.js vortex-authorizer/src/index.js control-plane/staging.mjs; do
+            npm exec --yes --package=wrangler@4.170.0 -- wrangler deploy "$entry" \
+              --dry-run --name okamoto-preflight --compatibility-date 2026-12-02 \
+              --outdir "$RUNNER_TEMP/okamoto-bundles/${entry%%/*}"
+          done
+          for config in wrangler.gateway-staging.template.json wrangler.bootstrap-staging.json; do
+            npm exec --yes --package=wrangler@4.170.0 -- wrangler deploy \
+              --dry-run --config "control-plane/$config" --outdir "$RUNNER_TEMP/okamoto-bundles/$config"
+          done
+      - name: Publish hosted validation results
+        if: ${{ always() }}
+        env:
+          TESTED_SHA: ${{ github.sha }}
+          PYTHON_RESULT: ${{ steps.python_tests.outcome }}
+          MCP_RESULT: ${{ steps.mcp_tests.outcome }}
+          WORKER_RESULT: ${{ steps.worker_tests.outcome }}
+          BUNDLE_RESULT: ${{ steps.bundles.outcome }}
+        run: |
+          {
+            printf '### Okamoto Runtime validation\n\n'
+            printf 'Tested commit `%s`\n\n' "$TESTED_SHA"
+            printf '| Check | Outcome |\n| --- | --- |\n'
+            printf '| Python Runtime, Courier and Revenue | %s |\n' "${PYTHON_RESULT:-skipped}"
+            printf '| MCP contract | %s |\n' "${MCP_RESULT:-skipped}"
+            printf '| Worker and specialist routing | %s |\n' "${WORKER_RESULT:-skipped}"
+            printf '| Wrangler bundle dry-run | %s |\n' "${BUNDLE_RESULT:-skipped}"
+            printf '\nResults cover tests and local bundles on this hosted runner. Hosted MCP availability and live mission outcomes require staging evidence.\n'
+          } >> "$GITHUB_STEP_SUMMARY"

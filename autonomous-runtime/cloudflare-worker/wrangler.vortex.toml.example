@@ -1,0 +1,11 @@
+name = "vortex-dfs-runtime-authorizer"
+main = "../vortex-authorizer/src/index.js"
+compatibility_date = "2026-12-02"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "okamoto-runtime"
+database_id = "REPLACE_WITH_EXISTING_OKAMOTO_RUNTIME_D1_ID"
+migrations_dir = "migrations"

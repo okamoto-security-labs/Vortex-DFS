@@ -4,7 +4,10 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "integration/okamoto-enterprise" ]
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -16,6 +19,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Set up Rust Toolchain
       run: |
@@ -39,6 +44,7 @@ jobs:
         console.log('Scanner UI and Pages Functions syntax OK');
         NODE
         node tests/prompt-triage-regression.cjs
+        node tests/scans-proxy-regression.cjs
 
     - name: Run Cargo Check
       run: cargo check --manifest-path backend/Cargo.toml

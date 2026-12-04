@@ -35,7 +35,7 @@ pub const CHALLENGE_BOUND: i64 = 50;
 // NOVO: tolerância fixa, calculada uma vez, nunca influenciada por
 // dado externo. Pior caso possível: CHALLENGE_BOUND * ETA = 10.
 // Deixamos uma margem de segurança e travamos bem abaixo de Q/2 (=128).
-pub const TOLERANCE: i64 = CHALLENGE_BOUND * ETA + 2; // = 12, << 128
+pub const TOLERANCE: i64 = CHALLENGE_BOUND * ETA + 2; // Limite legado, inferior a Q/2.
                                                       // FIX Finding #3, parte 2 (KeyStore persistente): derives de serde
                                                       // adicionados pra permitir serializar a chave (secreta, criptografada
                                                       // antes de persistir; pública, em texto claro) no Postgres via
@@ -161,8 +161,12 @@ impl SecretKey {
 
         let mut rng = rand::rngs::OsRng;
         let y: Vec<i64> = (0..N).map(|_| (rng.next_u64() % Q as u64) as i64).collect();
+        self.sign_with_commitment(data, pk, &y)
+    }
+
+    fn sign_with_commitment(&self, data: &[u8], pk: &PublicKey, y: &[i64]) -> Signature {
         let w: Vec<i64> = (0..N)
-            .map(|i| mod_q(pk.a[i].iter().zip(y.iter()).map(|(a, y)| a * y).sum()))
+            .map(|i| mod_q(pk.a[i].iter().zip(y).map(|(a, y)| a * y).sum()))
             .collect();
         let c = challenge_hash(&w, data);
         let z: Vec<i64> = y
@@ -181,7 +185,14 @@ pub fn verify(pk: &PublicKey, data: &[u8], sig: &Signature) -> bool {
     #[cfg(not(test))]
     let _ = (pk, data, sig);
 
-    if sig.c.abs() > CHALLENGE_BOUND {
+    let canonical = |values: &[i64]| values.len() == N && values.iter().all(|v| (0..Q).contains(v));
+    if !(-CHALLENGE_BOUND..=CHALLENGE_BOUND).contains(&sig.c)
+        || !canonical(&sig.w)
+        || !canonical(&sig.z)
+        || !canonical(&pk.b)
+        || pk.a.len() != N
+        || !pk.a.iter().all(|row| canonical(row))
+    {
         return false;
     }
     if sig.c != challenge_hash(&sig.w, data) {
@@ -193,7 +204,14 @@ pub fn verify(pk: &PublicKey, data: &[u8], sig: &Signature) -> bool {
         .collect();
     let cb: Vec<i64> = pk.b.iter().map(|&bi| mod_q(sig.c * bi)).collect();
 
-    (0..N).all(|i| dist_circular(mod_q(az[i] - cb[i]), sig.w[i]) <= TOLERANCE)
+    (0..N).all(|i| {
+        let residual = mod_q(az[i] - cb[i] - sig.w[i]);
+        // The key generator uses integral noise in [-ETA, ETA]. A
+        // legitimate transcript has residual -c*e, not an arbitrary
+        // member of the enclosing circular interval.
+        dist_circular(residual, 0) <= TOLERANCE
+            && (-ETA..=ETA).any(|noise| residual == mod_q(-sig.c * noise))
+    })
 }
 #[cfg(test)]
 mod adversarial_core {
@@ -292,7 +310,7 @@ mod adversarial_core {
         let (sk, pk) = keygen(4321);
         let data_a = b"message A";
         let data_b = b"message B";
-        let sig = sk.sign(data_a, &pk);
+        let sig = sk.sign_with_commitment(data_a, &pk, &[1; N]);
         assert!(!verify(&pk, data_b, &sig));
     }
 
@@ -300,7 +318,7 @@ mod adversarial_core {
     fn control_tampered_z_is_rejected() {
         let (sk, pk) = keygen(2024);
         let data = "invoice #4471 — R$ 250,00".as_bytes();
-        let mut sig = sk.sign(data, &pk);
+        let mut sig = sk.sign_with_commitment(data, &pk, &[1; N]);
         sig.z[0] = mod_q(sig.z[0] + 1);
         assert!(
             !verify(&pk, data, &sig),
@@ -314,7 +332,7 @@ mod adversarial_core {
         // isoladamente, porque w não influenciava c)
         let (sk, pk) = keygen(555);
         let data = b"payment approved";
-        let mut sig = sk.sign(data, &pk);
+        let mut sig = sk.sign_with_commitment(data, &pk, &[1; N]);
         sig.w[0] = mod_q(sig.w[0] + 1);
         assert!(
             !verify(&pk, data, &sig),
