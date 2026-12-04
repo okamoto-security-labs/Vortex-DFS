@@ -1,0 +1,7 @@
+{
+  "name": "okamoto-control-plane-staging",
+  "main": "./bootstrap-staging.mjs",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": false,
+  "preview_urls": false
+}

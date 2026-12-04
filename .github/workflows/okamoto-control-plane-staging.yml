@@ -29,7 +29,7 @@ jobs:
         working-directory: autonomous-runtime
         run: |
           python3 -m unittest discover -s tests
-          node --experimental-sqlite --test control-plane/mcp.test.mjs
+          node --experimental-sqlite --test control-plane/*.test.mjs
       - name: Publish with guarded rollback
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
