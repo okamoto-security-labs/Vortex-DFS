@@ -1,3 +1,5 @@
+import { buyerPortal } from "./buyer-ui.mjs";
+import { recordRefund } from "./refund.mjs";
 import { fulfillment, settleCase } from "./fulfillment.mjs";
 const encoder = new TextEncoder();
 const id = (value, pattern) => typeof value === "string" && pattern.test(value);
@@ -22,6 +24,7 @@ async function authentic(body, header, secret, now) {
 
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname === "/sprint/portal") return buyerPortal(request, env);
     if (new URL(request.url).pathname.startsWith("/sprint/")) {
       try { return await fulfillment(request, env); } catch { return response(503, "retry"); }
     }
@@ -58,6 +61,12 @@ export default {
     let event;
     try { event = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)); }
     catch { return response(400, "invalid_json"); }
+    if (event?.type === "charge.refunded") {
+      try {
+        const result=await recordRefund(env.SPRINT_INTAKE_DB,event,{sandboxAccount:env.SPRINT_SANDBOX_ACCOUNT},now);
+        return response(200,result);
+      } catch { return response(503,"retry"); }
+    }
     const session = event?.data?.object;
     if (event?.type !== "checkout.session.completed" || event.livemode !== false ||
         session?.livemode !== false || session.object !== "checkout.session" ||
