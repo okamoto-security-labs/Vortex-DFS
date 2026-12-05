@@ -7,7 +7,7 @@ import worker from "./staging.mjs";
 const admin="a".repeat(64), other="b".repeat(64), hook="whsec_fulfillment_fixture";
 function fixture() {
   const db=new DatabaseSync(":memory:");
-  for(const f of ["schema.sql","fulfillment.sql","refund.sql"])db.exec(readFileSync(new URL(f,import.meta.url),"utf8"));
+  for(const f of ["schema.sql","fulfillment.sql","refund.sql","confirmation.sql"])db.exec(readFileSync(new URL(f,import.meta.url),"utf8"));
   const env={SPRINT_ENV:"staging",SPRINT_SANDBOX_ACCOUNT:"acct_FixtureSandbox",SPRINT_INTAKE_DB:{async batch(stmts){db.exec("BEGIN"); try {const out=[];for(const m of stmts)out.push(await m.run());db.exec("COMMIT");return out;}catch(e){db.exec("ROLLBACK");throw e;}},prepare(q){return {bind(...p){return {
     async run(){return {success:true,meta:db.prepare(q).run(...p)};},
     async first(){return db.prepare(q).get(...p)??null;}
@@ -15,7 +15,7 @@ function fixture() {
   const call=async(path,key,data,headers={})=>{
     const req=new Request("https://example.test"+path,{method:data===undefined?"GET":"POST",
       headers:{Authorization:"Bearer "+key,...headers},...(data===undefined?{}:{body:JSON.stringify(data)})});
-    const r=await worker.fetch(req,env);
+    const r=await worker.fetch(req,env,env.fixtureContext);
     return {status:r.status,data:await r.json(),cache:r.headers.get("cache-control")};
   };
   const approve=async()=>{const r=await call("/sprint/ops/approve",admin,{synthetic:true,scope:"One fictional calendar deployment"});assert.equal(r.status,201);return r.data;};
@@ -33,7 +33,8 @@ function fixture() {
     const t=Math.floor(Date.now()/1000),signed=createHmac("sha256",hook).update(t+"."+JSON.stringify(data)).digest("hex");
     return call("/stripe/sprint-webhook","",data,{"stripe-signature":`t=${t},v1=${signed}`});
   };
-  return {db,call,approve,stripe,refund};
+  env.SPRINT_INTAKE_DB.withSession=(mode)=>{ assert.equal(mode,"first-primary"); return env.SPRINT_INTAKE_DB; };
+  return {db,call,approve,stripe,refund,env};
 }
 test("approved scope → exact paid session → authorized intake → reviewed private report",async()=>{
   const {db,approve,call,stripe}=fixture();
@@ -142,4 +143,103 @@ test("worker routes the buyer portal and does not cache access",async()=>{
  assert.equal(response.status,200);
  assert.match(response.headers.get("cache-control")??"",/no-store/i);
  assert.match(await response.text(),/sprint/i);
+});
+
+
+const sendPath="/sprint/ops/confirm-payment-test";
+function mailFixture(handler) {
+  const f=fixture(), messages=[];
+  f.env.SPRINT_CONFIRM_TEST_TO="owner@example.test";
+  f.env.SPRINT_EMAIL={async send(msg){messages.push(msg); return handler ? handler(msg) : {messageId:"provider-result"};}};
+  const enable=()=>{ f.env.SPRINT_CONFIRM_ENABLED="verified-test-only"; };
+  const confirm=(id,extra={})=>{ f.env.SPRINT_CONFIRM_CASE_ID ??= id; return f.call(sendPath,admin,{id,approved_test_send:true,...extra}); };
+  const settle=async()=>{
+    const c=await f.approve();
+    assert.equal((await f.call("/sprint/ops/bind",admin,{id:c.id,checkout_id:"cs_test_Case1"})).status,200);
+    assert.equal((await f.stripe(c.id)).data.result,"case_paid");
+    return c;
+  };
+  return {...f,messages,enable,confirm,settle};
+}
+
+test("confirmation stays off by default, outside staging, and without operator approval",async()=>{
+  const f=mailFixture(), {id}=await f.settle();
+  assert.equal((await f.confirm(id)).status,503);
+  f.enable();
+  assert.equal((await f.call(sendPath,other,{id,approved_test_send:true})).status,404);
+  assert.equal((await f.confirm(id,{approved_test_send:false})).status,400);
+  f.env.SPRINT_ENV="production";
+  assert.equal((await f.confirm(id)).status,503);
+  assert.equal(f.messages.length,0);
+});
+
+test("only one email to the configured inbox after signed checkout; message contains no access data",async()=>{
+  const f=mailFixture();
+  f.enable();
+  const {id,buyer_token}=await f.settle();
+  assert.equal((await f.stripe(id)).data.result,"duplicate");
+  assert.equal(f.messages.length,0);
+  const results=await Promise.all([f.confirm(id,{to:"other@example.test"}),f.confirm(id)]);
+  assert.ok(results.some(x=>x.data.result==="provider_accepted"),JSON.stringify(results));
+  assert.equal((await f.confirm(id)).data.result,"provider_accepted");
+  assert.equal(f.messages.length,1);
+  assert.equal(f.db.prepare("SELECT provider_id FROM sprint_test_confirmation").get().provider_id,"provider-result");
+  const [m]=f.messages;
+  assert.equal(m.to,"owner@example.test");
+  assert.equal(m.from.email,"sprint@mail-staging.vortexdfs.com");
+  assert.ok(m.subject.startsWith("[TEST]"));
+  assert.match(m.text,/No money was charged/);
+  assert.match(m.text,/workers\.dev\/sprint\/portal/);
+  for(const v of [id,buyer_token,admin,"cs_test_Case1"]) assert.ok(!m.text.includes(v));
+});
+
+test("unpaid, held, expired and refunded cases do not notify",async()=>{
+  for(const state of ["unpaid","held","expired","refunded"]){
+    const f=mailFixture(); f.enable();
+    const {id}=state==="unpaid"?await f.approve():await f.settle();
+    if(state==="held") await f.call("/sprint/ops/hold",admin,{id});
+    if(state==="expired") f.db.exec("UPDATE sprint_cases SET buyer_expires=0");
+    if(state==="refunded") assert.equal((await f.refund()).data.result,"refund_recorded");
+    assert.equal((await f.confirm(id)).status,409,state);
+    assert.equal(f.messages.length,0,state);
+  }
+});
+
+test("provider timeout after attempt is recorded for reconciliation, never retried",async()=>{
+  const f=mailFixture(()=>{throw Error("provider timeout");});
+  f.enable();
+  const {id}=await f.settle();
+  assert.equal((await f.confirm(id)).data.result,"needs_reconciliation");
+  assert.equal((await f.confirm(id)).data.result,"needs_reconciliation");
+  assert.equal(f.messages.length,1);
+});
+
+test("refund written after claim but before send cancels the attempt",async()=>{
+  const f=mailFixture(); f.enable();
+  const {id}=await f.settle();
+  f.db.exec(`CREATE TRIGGER fixture_refund AFTER INSERT ON sprint_test_confirmation BEGIN
+    INSERT INTO sprint_refund_ledger VALUES ('acct_FixtureSandbox','evt_Race','pi_Case1','ch_Test',100,1);
+  END`);
+  assert.equal((await f.confirm(id)).data.result,"canceled");
+  assert.equal(f.messages.length,0);
+});
+
+test("signed checkout enqueues the pinned test case once without manual dispatch",async()=>{
+  const f=mailFixture(); f.enable();
+  const tasks=[];
+  f.env.fixtureContext={waitUntil(job){tasks.push(job);}};
+  const c=await f.approve(), otherCase=await f.approve();
+  f.env.SPRINT_CONFIRM_CASE_ID=c.id;
+  await f.call("/sprint/ops/bind",admin,{id:c.id,checkout_id:"cs_test_Case1"});
+  await f.call("/sprint/ops/bind",admin,{id:otherCase.id,checkout_id:"cs_test_Other"});
+  assert.equal((await f.stripe(otherCase.id,"cs_test_Other",{payment_intent:"pi_Other"})).data.result,"case_paid");
+  assert.equal((await f.stripe(c.id,"cs_test_Case1",{payment_status:"unpaid"})).data.result,"ignored");
+  assert.equal(tasks.length,0);
+  assert.equal((await f.stripe(c.id)).data.result,"case_paid");
+  assert.equal((await f.stripe(c.id)).data.result,"duplicate");
+  await Promise.all(tasks);
+  assert.equal(f.messages.length,1);
+  assert.equal(f.db.prepare("SELECT state FROM sprint_test_confirmation WHERE case_id=?").get(c.id).state,"provider_accepted");
+  assert.equal((await f.confirm(otherCase.id)).status,409);
+  assert.equal(f.messages.length,1);
 });

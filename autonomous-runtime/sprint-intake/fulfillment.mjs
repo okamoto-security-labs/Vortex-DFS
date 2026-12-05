@@ -1,3 +1,4 @@
+import { sendStagingConfirmation } from "./confirmation.mjs";
 import { REFUND_SAFE_SQL, refundCheckoutBinding } from "./refund.mjs";
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -77,6 +78,12 @@ export async function fulfillment(req,env) {
       const ok=await changed(sql(env,"UPDATE sprint_cases SET checkout_id=?,state='checkout_bound' WHERE id=? AND state='approved' AND buyer_expires>=?",d.checkout_id,d.id,now()));
       return reply(ok?200:409,{result:ok?"bound":"not_approved"});
     }
+    if (post && path==="/sprint/ops/confirm-payment-test") {
+      const d=await readJSON(req,1024);
+      if (d?.approved_test_send!==true || !reCase.test(d?.id ?? "")) return reply(400,{result:"invalid_test"});
+      const result=await sendStagingConfirmation(env,d.id,now);
+      return reply(result==="disabled"?503:result==="not_eligible"?409:200,{result});
+    }
     if (post && path==="/sprint/ops/reissue-access") {
       const d=await readJSON(req,4096);
       if (d?.recipient_verified!==true || !reCase.test(d?.id ?? "")) return reply(400,{result:"invalid_reissue"});
@@ -125,3 +132,4 @@ export async function fulfillment(req,env) {
   }
   return reply(404,{result:"not_found"});
 }
+
