@@ -16,7 +16,7 @@ export async function sendStagingConfirmation(env, id, now = () => Math.floor(Da
   if (env.SPRINT_ENV !== "staging" || env.SPRINT_CONFIRM_ENABLED !== "verified-test-only" ||
       !env.SPRINT_EMAIL || typeof env.SPRINT_EMAIL.send !== "function" ||
       typeof to !== "string" || to.length > 254 || !RECIPIENT_FORMAT.test(to)) return "disabled";
-  if (typeof id !== "string" || !/^case_[a-f0-9]{32}$/.test(id)) return "not_eligible";
+  if (typeof id !== "string" || !/^case_[a-f0-9]{32}$/.test(id) || id !== env.SPRINT_CONFIRM_CASE_ID) return "not_eligible";
 
   const db = env.SPRINT_INTAKE_DB.withSession("first-primary");
   const q = (sql, ...args) => db.prepare(sql).bind(...args);
