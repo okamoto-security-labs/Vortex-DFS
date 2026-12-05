@@ -15,7 +15,7 @@ function fixture() {
   const call=async(path,key,data,headers={})=>{
     const req=new Request("https://example.test"+path,{method:data===undefined?"GET":"POST",
       headers:{Authorization:"Bearer "+key,...headers},...(data===undefined?{}:{body:JSON.stringify(data)})});
-    const r=await worker.fetch(req,env);
+    const r=await worker.fetch(req,env,env.fixtureContext);
     return {status:r.status,data:await r.json(),cache:r.headers.get("cache-control")};
   };
   const approve=async()=>{const r=await call("/sprint/ops/approve",admin,{synthetic:true,scope:"One fictional calendar deployment"});assert.equal(r.status,201);return r.data;};
@@ -152,7 +152,7 @@ function mailFixture(handler) {
   f.env.SPRINT_CONFIRM_TEST_TO="owner@example.test";
   f.env.SPRINT_EMAIL={async send(msg){messages.push(msg); return handler ? handler(msg) : {messageId:"provider-result"};}};
   const enable=()=>{ f.env.SPRINT_CONFIRM_ENABLED="verified-test-only"; };
-  const confirm=(id,extra={})=>f.call(sendPath,admin,{id,approved_test_send:true,...extra});
+  const confirm=(id,extra={})=>{ f.env.SPRINT_CONFIRM_CASE_ID ??= id; return f.call(sendPath,admin,{id,approved_test_send:true,...extra}); };
   const settle=async()=>{
     const c=await f.approve();
     assert.equal((await f.call("/sprint/ops/bind",admin,{id:c.id,checkout_id:"cs_test_Case1"})).status,200);
@@ -222,4 +222,24 @@ test("refund written after claim but before send cancels the attempt",async()=>{
   END`);
   assert.equal((await f.confirm(id)).data.result,"canceled");
   assert.equal(f.messages.length,0);
+});
+
+test("signed checkout enqueues the pinned test case once without manual dispatch",async()=>{
+  const f=mailFixture(); f.enable();
+  const tasks=[];
+  f.env.fixtureContext={waitUntil(job){tasks.push(job);}};
+  const c=await f.approve(), otherCase=await f.approve();
+  f.env.SPRINT_CONFIRM_CASE_ID=c.id;
+  await f.call("/sprint/ops/bind",admin,{id:c.id,checkout_id:"cs_test_Case1"});
+  await f.call("/sprint/ops/bind",admin,{id:otherCase.id,checkout_id:"cs_test_Other"});
+  assert.equal((await f.stripe(otherCase.id,"cs_test_Other",{payment_intent:"pi_Other"})).data.result,"case_paid");
+  assert.equal((await f.stripe(c.id,"cs_test_Case1",{payment_status:"unpaid"})).data.result,"ignored");
+  assert.equal(tasks.length,0);
+  assert.equal((await f.stripe(c.id)).data.result,"case_paid");
+  assert.equal((await f.stripe(c.id)).data.result,"duplicate");
+  await Promise.all(tasks);
+  assert.equal(f.messages.length,1);
+  assert.equal(f.db.prepare("SELECT state FROM sprint_test_confirmation WHERE case_id=?").get(c.id).state,"provider_accepted");
+  assert.equal((await f.confirm(otherCase.id)).status,409);
+  assert.equal(f.messages.length,1);
 });
