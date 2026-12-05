@@ -1,6 +1,7 @@
 import { buyerPortal } from "./buyer-ui.mjs";
 import { recordRefund } from "./refund.mjs";
 import { fulfillment, settleCase } from "./fulfillment.mjs";
+import { sendStagingConfirmation } from "./confirmation.mjs";
 const encoder = new TextEncoder();
 const id = (value, pattern) => typeof value === "string" && pattern.test(value);
 const response = (status, result) => Response.json({ result }, { status });
@@ -23,7 +24,7 @@ async function authentic(body, header, secret, now) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (new URL(request.url).pathname === "/sprint/portal") return buyerPortal(request, env);
     if (new URL(request.url).pathname.startsWith("/sprint/")) {
       try { return await fulfillment(request, env); } catch { return response(503, "retry"); }
@@ -77,7 +78,20 @@ export default {
       return response(400, "invalid_identifier");
     }
     if (session.payment_link === null && env.SPRINT_ADMIN_TOKEN) {
-      try { return await settleCase(event, session, env); } catch { return response(503, "retry"); }
+      try {
+        const settled = await settleCase(event, session, env);
+        if (ctx?.waitUntil && session.client_reference_id === env.SPRINT_CONFIRM_CASE_ID &&
+            env.SPRINT_CONFIRM_ENABLED === "verified-test-only" && settled.ok) {
+          const { result } = await settled.clone().json();
+          if (result === "case_paid" || result === "duplicate") {
+            ctx.waitUntil(sendStagingConfirmation(env, session.client_reference_id).catch(() => {
+              // A repeated exact event may recover before a claim; after a claim, never resend.
+              console.error("sprint_confirmation_needs_review");
+            }));
+          }
+        }
+        return settled;
+      } catch { return response(503, "retry"); }
     }
     if (session.payment_link !== env.SPRINT_PAYMENT_LINK) return response(200, "ignored");
     try {
@@ -91,3 +105,4 @@ export default {
     }
   }
 };
+
