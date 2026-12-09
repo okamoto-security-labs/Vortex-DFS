@@ -15,6 +15,16 @@
 
 The runtime decides. The adapter executes only when policy permits.
 
+[Booking example](#booking-example) · [Current status](#current-status) · [Conformance tests](#executable-conformance) · [Run locally](#development)
+
+## Booking example
+
+**The agent can check availability. It can't confirm a booking without approval.**
+
+In the simulated flow, the agent looks up a vehicle and then requests a booking. When the confirmation is not authorized, the runtime blocks the action before the guarded executor runs. No real booking is made.
+
+A blocked attempt can still leave a trace. See the [related reference-test proposal in OpenTelemetry GenAI #239](https://github.com/open-telemetry/semantic-conventions-genai/issues/239#issuecomment-7534640358) for a synthetic example that distinguishes denial from dispatch.
+
 ## Why Vortex exists
 
 An agent proposing an action is not the same as that agent being authorized to perform it. A risk signal is not permission, and a successful plan is not proof that execution is safe.
