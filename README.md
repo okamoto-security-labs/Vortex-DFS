@@ -23,6 +23,8 @@ The runtime decides. The adapter executes only when policy permits.
 
 In the simulated flow, the agent looks up a vehicle and then requests a booking. When the confirmation is not authorized, the runtime blocks the action before the guarded executor runs. No real booking is made.
 
+[Watch the 75-second simulation](https://www.linkedin.com/feed/update/urn:li:activity:7536414479484395520/)
+
 A blocked attempt can still leave a trace. See the [related reference-test proposal in OpenTelemetry GenAI #239](https://github.com/open-telemetry/semantic-conventions-genai/issues/239#issuecomment-7534640358) for a synthetic example that distinguishes denial from dispatch.
 
 ## Why Vortex exists
