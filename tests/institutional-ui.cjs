@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const js = fs.readFileSync('institutional.js', 'utf8');
+const js = fs.readFileSync('institutional-v2.js', 'utf8');
 for (const [file, lang, other] of [['index.html','en','pt.html'], ['pt.html','pt-BR','index.html']]) {
   const html = fs.readFileSync(file, 'utf8');
   assert(html.includes('lang="'+lang+'"'));
@@ -10,7 +10,11 @@ for (const [file, lang, other] of [['index.html','en','pt.html'], ['pt.html','pt
     assert(html.includes('id="'+id+'"'), file+' missing '+id);
   }
   for (const href of ['https://demo.vortexdfs.com/','https://vortexdfs.com/assessment', 'lab.html',other,'institutional-v2.css']) assert(html.includes('href="'+href+'"'),file+' missing '+href);
-  assert(html.includes('src="institutional.js"'));
+  assert(html.includes('src="institutional-v2.js"'));
+  assert(html.includes('id="contact-email"'));
+  assert(html.includes('https://mail.google.com/mail/?view=cm'));
+  assert(html.includes('https://outlook.live.com/mail/0/deeplink/compose'));
+  assert(!html.includes('href="mailto:'), 'Institutional contact must not depend on a desktop mail client');
   const buttons = [50, 900].map(amount => ({
     dataset: {amount: String(amount)}, attrs: {},
     addEventListener(event, callback) { this.onClick = callback; },
