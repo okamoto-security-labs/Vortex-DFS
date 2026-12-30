@@ -9,7 +9,7 @@ for (const [file, lang, other] of [['index.html','en','pt.html'], ['pt.html','pt
   for (const id of ['research','products','solutions','company','contact','illustration','decision','reason','amount']) {
     assert(html.includes('id="'+id+'"'), file+' missing '+id);
   }
-  for (const href of ['https://demo.vortexdfs.com/','https://vortexdfs.com/assessment', 'lab.html',other,'institutional.css']) assert(html.includes('href="'+href+'"'),file+' missing '+href);
+  for (const href of ['https://demo.vortexdfs.com/','https://vortexdfs.com/assessment', 'lab.html',other,'institutional-v2.css']) assert(html.includes('href="'+href+'"'),file+' missing '+href);
   assert(html.includes('src="institutional.js"'));
   const buttons = [50, 900].map(amount => ({
     dataset: {amount: String(amount)}, attrs: {},
