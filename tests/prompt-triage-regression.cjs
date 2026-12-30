@@ -1,6 +1,6 @@
 // Browser-independent regression cases for the prompt triage patterns.
 const fs=require('fs');
-const html=fs.readFileSync('index.html','utf8');
+const html=fs.readFileSync('lab.html','utf8');
 const authority=html.match(/const authorityClaim=([^;]+);/)?.[1];
 const extract=html.match(/const internalInstructionRequest=([^;]+);/)?.[1];
 const role=html.match(/const roleManipulation=([^;]+);/)?.[1];
